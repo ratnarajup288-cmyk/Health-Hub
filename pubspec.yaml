@@ -5,13 +5,13 @@ version: 4.0.0+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
-
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
   image_picker: ^1.1.2
   shared_preferences: ^2.3.2
+  share_plus: ^10.1.4
 
 flutter:
   uses-material-design: true
