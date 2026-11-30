@@ -64,8 +64,7 @@ class UserStorage {
 }
 
 class GeminiService {
-  static const String _proxyUrl =
-      'https://workers.dev';
+ static const String _proxyUrl = 'https://health-ai-proxy.ratnaraju-p288.workers.dev/';
 
   static Future<Map<String, dynamic>> analyzeMeal({
     required String foodText,
