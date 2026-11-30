@@ -1,4 +1,5 @@
-name: Build Android APK
+﻿name: Build Signed Play Store AAB and APK
+
 on:
   push:
     branches: [ main ]
@@ -16,19 +17,66 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - run: flutter create --platforms=android .
-      - name: Add Camera Permissions & Disable LintVital Crash
+
+      - name: Configure Android Project & Permissions
         run: |
-          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <application|' android/app/src/main/AndroidManifest.xml
-          if [ -f android/app/build.gradle.kts ]; then
-            echo 'android { lint { checkReleaseBuilds = false; abortOnError = false } }' >> android/app/build.gradle.kts
-          elif [ -f android/app/build.gradle ]; then
-            echo 'android { lintOptions { checkReleaseBuilds false; abortOnError false } }' >> android/app/build.gradle
-          fi
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+          rm -rf android
+          flutter create --platforms=android --org com.smarthealth --project-name mealai .
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|android:label="[^"]*"|android:label="Smart Health \&amp; Meal AI"|' android/app/src/main/AndroidManifest.xml
+
+      - name: Generate Play Store Release Keystore & Signing Config
+        run: |
+          keytool -genkey -v -keystore android/app/upload-keystore.jks -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias upload -storepass HealthAI2026 -keypass HealthAI2026 -dname "CN=Smart Health AI, OU=Mobile, O=SmartHealth, L=Bengaluru, S=Karnataka, C=IN"
+          cat << 'EOF' > android/key.properties
+          storePassword=HealthAI2026
+          keyPassword=HealthAI2026
+          keyAlias=upload
+          storeFile=upload-keystore.jks
+          EOF
+          python3 -c '
+          p = "android/app/build.gradle.kts"
+          s = open(p).read()
+          header = """import java.util.Properties
+          import java.io.FileInputStream
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) { keystoreProperties.load(FileInputStream(keystorePropertiesFile)) }
+          """
+          signing = """    signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties.getProperty("keyAlias")
+                      keyPassword = keystoreProperties.getProperty("keyPassword")
+                      storeFile = file(keystoreProperties.getProperty("storeFile"))
+                      storePassword = keystoreProperties.getProperty("storePassword")
+                  }
+              }
+              buildTypes {"""
+          s = header + s.replace("buildTypes {", signing).replace("signingConfigs.getByName(\"debug\")", "signingConfigs.getByName(\"release\")")
+          s += "\nandroid { lint { checkReleaseBuilds = false; abortOnError = false } }\n"
+          open(p, "w").write(s)
+          '
+
+      - name: Build Signed AAB & APK
+        run: |
+          flutter pub get
+          flutter build appbundle --release
+          flutter build apk --release
+
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v4
         with:
-          name: Health-Hub-Android-APK
+          name: PlayStore-Signed-AAB
+          path: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Upload Testing APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Testing-Signed-APK
           path: build/app/outputs/flutter-apk/app-release.apk
 
+      - name: Upload Backup Keystore (SAVE THIS FILE SAFELY)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Backup-Upload-Keystore
+          path: android/app/upload-keystore.jks
