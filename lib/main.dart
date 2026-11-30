@@ -104,7 +104,7 @@ class GeminiService {
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         String text =
-            decoded['candidates']['content']['parts']['text'];
+            decoded['candidates'][0]['content']['parts'][0]['text'];
         text = text.replaceAll('```json', '').replaceAll('```', '').trim();
         return {'ok': true, 'data': jsonDecode(text) as Map<String, dynamic>};
       } else {
@@ -152,7 +152,7 @@ class GeminiService {
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         String text =
-            decoded['candidates']['content']['parts']['text'];
+            decoded['candidates'][0]['content']['parts'][0]['text'];
         text = text.replaceAll('```json', '').replaceAll('```', '').trim();
         final map = jsonDecode(text) as Map<String, dynamic>;
         return {'title': '${map['title']}', 'body': '${map['body']}'};
@@ -196,7 +196,7 @@ class GeminiService {
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         String text =
-            decoded['candidates']['content']['parts']['text'];
+            decoded['candidates'][0]['content']['parts'][0]['text'];
         text = text.replaceAll('```json', '').replaceAll('```', '').trim();
         return {'ok': true, 'data': jsonDecode(text) as Map<String, dynamic>};
       } else {
@@ -265,9 +265,8 @@ class GeminiService {
       );
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
-        return decoded['candidates']['content']['parts']['text']
-            .toString()
-            .trim();
+        return decoded['candidates'][0]['content']['parts'][0]['text'].toString().trim();
+
       } else {
         return 'Sorry, AI server returned error ${res.statusCode}. Please try again.';
       }
