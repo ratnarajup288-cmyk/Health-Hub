@@ -9,7 +9,7 @@
         android:id="@+id/widget_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Smart Health AI"
+        android:text="Your Health Buddy"
         android:textColor="#FFFFFF"
         android:textStyle="bold"
         android:textSize="14sp" />
@@ -30,3 +30,4 @@
         android:textColor="#B2DFDB"
         android:textSize="12sp" />
 </LinearLayout>
+

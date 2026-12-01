@@ -22,7 +22,7 @@ class HealthApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Smart Health & Meal AI',
+      title: 'Your Health Buddy',
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
       home: const SplashRouter(),
     );
@@ -33,10 +33,10 @@ class AppShareHelper {
   static void shareOnWhatsApp([String? customText]) {
     const playStoreUrl = 'https://google.com';
     final message = customText ??
-        '🌿 *Smart Health & Meal AI* 🥗\n\n'
+        '🌿 *Your Health Buddy* 🥗\n\n'
         'Track calories, steps, water intake, scan meal photos & barcodes, and get AI diet plans!\n\n'
         '📲 Download now:\n$playStoreUrl';
-    Share.share(message, subject: 'Smart Health & Meal AI');
+    Share.share(message, subject: 'Your Health Buddy');
   }
 }
 
@@ -314,7 +314,7 @@ class GeminiService {
   }) async {
     final uri = Uri.parse(_proxyUrl);
     final systemContext =
-        'You are a caring, knowledgeable AI Health & Nutrition Assistant inside the Smart Health & Meal AI app. '
+        'You are a caring, knowledgeable AI Health & Nutrition Assistant inside the Your Health Buddy app. '
         'User profile: Name ${userData['name']}, Age ${userData['age']}, Height ${userData['heightCm']} cm, '
         'Weight ${userData['currW']} kg, BMI ${bmi.toStringAsFixed(1)}, Goal ${userData['goal']}, Diet ${userData['diet']}. '
         'Discuss health conditions, lifestyle habits, symptoms, and diet clearly in 3-5 concise, supportive sentences with bullet points where helpful. '
@@ -418,7 +418,7 @@ class LandingPage extends StatelessWidget {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           const Icon(Icons.health_and_safety, size: 90, color: Colors.white),
           const SizedBox(height: 20),
-          const Text('Smart Health & Meal AI',
+          const Text('Your Health Buddy',
               style: TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.bold,
@@ -536,7 +536,7 @@ class _AuthPageState extends State<AuthPage> {
         title: const Text('Terms & Conditions'),
         content: const SingleChildScrollView(
           child: Text(
-            '1. Health Disclaimer: Smart Health & Meal AI provides general BMI, step tracking, diet recommendations, and AI health information for educational purposes and is not medical advice.\n\n'
+            '1. Health Disclaimer: Your Health Buddy provides general BMI, step tracking, diet recommendations, and AI health information for educational purposes and is not medical advice.\n\n'
             '2. Saved Data: Your profile, weight logs, step history, hydration logs, and daily calorie history are saved locally on your phone under your mobile number.\n\n'
             '3. AI Vision Privacy: Meal photos and chat prompts are processed securely via Google Gemini only when you request analysis.',
             style: TextStyle(fontSize: 13, height: 1.4),
@@ -1221,7 +1221,7 @@ class _HomeTabState extends State<HomeTab> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Health & Meal AI'),
+        title: const Text('Your Health Buddy'),
         actions: [
           IconButton(icon: const Icon(Icons.share, color: Colors.green), onPressed: () => AppShareHelper.shareOnWhatsApp()),
           IconButton(icon: const Icon(Icons.person), onPressed: widget.onEdit),
@@ -1584,3 +1584,4 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 }
+
