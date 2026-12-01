@@ -593,6 +593,9 @@ class _AuthPageState extends State<AuthPage> {
       'mealLogs': [],
       'stepLogs': {todayKey: 0},
       'waterLogs': {todayKey: 0},
+      'stepGoal': 10000,
+      'waterGoal': (w * 35).round().clamp(1500, 4500),
+      'calorieGoal': 2000,
     };
     await UserStorage.saveUser(mobile, newUserData);
     if (!mounted) return;
@@ -1216,7 +1219,9 @@ class _HomeTabState extends State<HomeTab> {
     final burnedKcal = (selSteps * currW * 0.0005).round();
     final netKcal = totalKcal - burnedKcal;
     final selWater = (widget.waterLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
-    final waterGoal = (currW * 35).round().clamp(1500, 4500);
+    final stepGoal = (widget.userData['stepGoal'] as num?)?.toInt() ?? 10000;
+    final waterGoal = (widget.userData['waterGoal'] as num?)?.toInt() ?? (currW * 35).round().clamp(1500, 4500);
+    final calorieGoal = (widget.userData['calorieGoal'] as num?)?.toInt() ?? 2000;
     final streak = _calculateStreak();
 
     return Scaffold(
@@ -1256,7 +1261,7 @@ class _HomeTabState extends State<HomeTab> {
                 Chip(label: const Text('🌱 First Step', style: TextStyle(fontSize: 11)), backgroundColor: streak >= 1 ? Colors.green.shade100 : Colors.grey.shade200),
                 Chip(label: const Text('⚡ 3-Day Streak', style: TextStyle(fontSize: 11)), backgroundColor: streak >= 3 ? Colors.amber.shade200 : Colors.grey.shade200),
                 Chip(label: const Text('🏆 7-Day Warrior', style: TextStyle(fontSize: 11)), backgroundColor: streak >= 7 ? Colors.amber.shade300 : Colors.grey.shade200),
-                Chip(label: const Text('👟 10K Club', style: TextStyle(fontSize: 11)), backgroundColor: selSteps >= 10000 ? Colors.teal.shade100 : Colors.grey.shade200),
+                Chip(label: const Text('👟 10K Club', style: TextStyle(fontSize: 11)), backgroundColor: selSteps >= stepGoal ? Colors.teal.shade100 : Colors.grey.shade200),
                 Chip(label: const Text('💧 Hydrated', style: TextStyle(fontSize: 11)), backgroundColor: selWater >= waterGoal ? Colors.blue.shade100 : Colors.grey.shade200),
               ]),
             ]),
@@ -1280,7 +1285,7 @@ class _HomeTabState extends State<HomeTab> {
                 Text('$selSteps steps', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.teal)),
                 Text('Burned: ~$burnedKcal kcal', style: const TextStyle(fontSize: 12, color: Colors.deepOrange, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
-                LinearProgressIndicator(value: (selSteps / 10000).clamp(0.0, 1.0), color: Colors.teal),
+                LinearProgressIndicator(value: (selSteps / stepGoal).clamp(0.0, 1.0), color: Colors.teal),
                 if (_selectedDateKey == todayKey)
                   TextButton(onPressed: () => widget.onAddStepsManual(1000), child: const Text('+1,000 Walked', style: TextStyle(fontSize: 11))),
               ]),
@@ -1544,6 +1549,16 @@ class _ProfileTabState extends State<ProfileTab> {
           const SizedBox(height: 12),
           TextField(controller: _targCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Target Weight (kg)', border: OutlineInputBorder())),
           const SizedBox(height: 12),
+          const Text('Daily Targets & Limits', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: _calGoalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Calorie Limit (kcal)', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            Expanded(child: TextField(controller: _stepGoalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Step Goal', border: OutlineInputBorder()))),
+          ]),
+          const SizedBox(height: 12),
+          TextField(controller: _waterGoalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Daily Water Target (ml)', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             value: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].contains(_goal) ? _goal : 'Weight Loss',
             items: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
@@ -1565,6 +1580,9 @@ class _ProfileTabState extends State<ProfileTab> {
               updated['age'] = _ageCtrl.text.trim();
               updated['heightCm'] = double.tryParse(_hCtrl.text.trim()) ?? updated['heightCm'];
               updated['targW'] = double.tryParse(_targCtrl.text.trim()) ?? updated['targW'];
+              updated['calorieGoal'] = int.tryParse(_calGoalCtrl.text.trim()) ?? 2000;
+              updated['stepGoal'] = int.tryParse(_stepGoalCtrl.text.trim()) ?? 10000;
+              updated['waterGoal'] = int.tryParse(_waterGoalCtrl.text.trim()) ?? 2500;
               updated['goal'] = _goal;
               updated['diet'] = _diet;
               await widget.onSave(updated);
@@ -1584,5 +1602,6 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 }
+
 
 
