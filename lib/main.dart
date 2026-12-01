@@ -864,6 +864,10 @@ class _MainScreenState extends State<MainScreen> {
               ? HealthChatTab(userData: _data, onLogout: _logout)
               : ProfileTab(
                   userData: _data,
+                  weightLogs: weightLogs,
+                  mealLogs: mealLogs,
+                  stepLogs: stepLogs,
+                  waterLogs: waterLogs,
                   onSave: (updated) async {
                     setState(() {
                       _data = updated;
@@ -1490,9 +1494,20 @@ class _HealthChatTabState extends State<HealthChatTab> {
 
 class ProfileTab extends StatefulWidget {
   final Map<String, dynamic> userData;
+  final List<Map<String, dynamic>> weightLogs, mealLogs;
+  final Map<String, dynamic> stepLogs, waterLogs;
   final Future<void> Function(Map<String, dynamic>) onSave;
   final VoidCallback onLogout;
-  const ProfileTab({super.key, required this.userData, required this.onSave, required this.onLogout});
+  const ProfileTab({
+    super.key,
+    required this.userData,
+    required this.weightLogs,
+    required this.mealLogs,
+    required this.stepLogs,
+    required this.waterLogs,
+    required this.onSave,
+    required this.onLogout,
+  });
   @override
   State<ProfileTab> createState() => _ProfileTabState();
 }
@@ -1511,10 +1526,32 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile & Daily Limits'), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)]),
+      appBar: AppBar(title: const Text('Profile, Limits & Reports'), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)]),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ElevatedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => History60Page(
+                  userData: widget.userData,
+                  weightLogs: widget.weightLogs,
+                  mealLogs: widget.mealLogs,
+                  stepLogs: widget.stepLogs,
+                  waterLogs: widget.waterLogs,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.calendar_month),
+            label: const Text('View 60-Day Date-Wise History & Report'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.indigo.shade700,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+          ),
+          const Divider(height: 24),
           TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Name', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           Row(children: [
@@ -1579,3 +1616,119 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 }
 
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('60-Day Date-Wise History')),
+      body: Column(
+        children: [
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.teal.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.teal.shade200),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    Column(children: [
+                      Text('$sumSteps', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.teal)),
+                      const Text('60d Steps', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                    ]),
+                    Column(children: [
+                      Text('$sumBurned kcal', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.deepOrange)),
+                      const Text('60d Burned', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                    ]),
+                    Column(children: [
+                      Text('${(sumWater / 1000).toStringAsFixed(1)} L', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.blue.shade800)),
+                      const Text('60d Water', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                    ]),
+                    Column(children: [
+                      Text('$currW kg ($diffStr)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.indigo)),
+                      const Text('Weight Trend', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                    ]),
+                  ],
+                ),
+                const Divider(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Showing ${days.length} days', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    FilterChip(
+                      label: const Text('Active Days Only', style: TextStyle(fontSize: 12)),
+                      selected: _activeOnly,
+                      selectedColor: Colors.teal.shade200,
+                      onSelected: (v) => setState(() => _activeOnly = v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: days.isEmpty
+                ? const Center(child: Text('No logged activity found in the last 60 days.'))
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+                    itemCount: days.length,
+                    itemBuilder: (_, idx) {
+                      final d = days[idx];
+                      final wVal = d['weight'] as double?;
+                      return Card(
+                        elevation: 0.5,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(color: d['hasData'] ? Colors.teal.shade200 : Colors.grey.shade300),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('${d['label']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: wVal != null ? Colors.indigo.shade50 : Colors.grey.shade100,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      wVal != null ? '⚖️ ${wVal.toStringAsFixed(1)} kg' : '⚖️ No weight log',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: wVal != null ? Colors.indigo.shade900 : Colors.black45,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('👟 ${d['steps']}/$stepGoal', style: const TextStyle(fontSize: 12, color: Colors.teal, fontWeight: FontWeight.w600)),
+                                  Text('🔥 ${d['burned']} kcal', style: const TextStyle(fontSize: 12, color: Colors.deepOrange, fontWeight: FontWeight.w600)),
+                                  Text('💧 ${d['water']}/$waterGoal ml', style: TextStyle(fontSize: 12, color: Colors.blue.shade800, fontWeight: FontWeight.w600)),
+                                  Text('🍽️ ${d['eaten']} kcal', style: const TextStyle(fontSize: 12, color: Colors.black87, fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
