@@ -123,7 +123,7 @@ class BarcodeNutritionService {
 }
 
 class GeminiService {
-  static const String _proxyUrl = 'https://workers.dev';
+  static const String _proxyUrl = 'https://health-ai-proxy.ratnaraju-p288.workers.dev/';
 
   static String _extractText(String body) {
     final decoded = jsonDecode(body) as Map<String, dynamic>;
@@ -1584,4 +1584,5 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 }
+
 
