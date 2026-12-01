@@ -497,33 +497,59 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   final _mobileCtrl = TextEditingController(),
+      _otpCtrl = TextEditingController(),
       _nameCtrl = TextEditingController();
   final _heightCtrl = TextEditingController(text: '165'),
       _weightCtrl = TextEditingController(text: '72');
-  bool _isNewUser = false, _checkedMobile = false, _acceptedTerms = false;
-  String? _errorMsg;
+  bool _isNewUser = false, _otpSent = false, _otpVerified = false, _acceptedTerms = false;
+  String? _generatedOtp, _errorMsg;
+  Map<String, dynamic>? _existingUser;
 
   String _dateKey(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
-  Future<void> _lookupMobile() async {
+  Future<void> _sendOtp() async {
     final mobile = _mobileCtrl.text.trim();
     if (!RegExp(r'^[6-9]\d{9}$').hasMatch(mobile)) {
       setState(() => _errorMsg = 'Enter a valid 10-digit Indian mobile number.');
       return;
     }
     final existing = await UserStorage.loadUser(mobile);
-    if (existing != null) {
-      await UserStorage.setActiveMobile(mobile);
+    final code = (100000 + (DateTime.now().millisecondsSinceEpoch % 900000)).toString();
+    setState(() {
+      _existingUser = existing;
+      _isNewUser = existing == null;
+      _generatedOtp = code;
+      _otpSent = true;
+      _otpVerified = false;
+      _otpCtrl.clear();
+      _errorMsg = null;
+    });
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('📩 Your Health Buddy OTP for +91 $mobile is: $code'),
+        duration: const Duration(seconds: 10),
+        backgroundColor: Colors.teal.shade800,
+      ),
+    );
+  }
+
+  Future<void> _verifyOtp() async {
+    if (_otpCtrl.text.trim() != _generatedOtp) {
+      setState(() => _errorMsg = 'Invalid OTP. Please enter the 6-digit code shown above.');
+      return;
+    }
+    if (!_isNewUser && _existingUser != null) {
+      await UserStorage.setActiveMobile(_mobileCtrl.text.trim());
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => MainScreen(userData: existing)),
+          MaterialPageRoute(builder: (_) => MainScreen(userData: _existingUser!)),
           (_) => false);
     } else {
       setState(() {
-        _checkedMobile = true;
-        _isNewUser = true;
+        _otpVerified = true;
         _errorMsg = null;
       });
     }
@@ -543,8 +569,7 @@ class _AuthPageState extends State<AuthPage> {
           ),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
           ElevatedButton(
               onPressed: () {
                 setState(() {
@@ -558,8 +583,11 @@ class _AuthPageState extends State<AuthPage> {
       ),
     );
   }
-
   Future<void> _register() async {
+    if (!_otpVerified) {
+      setState(() => _errorMsg = 'Please verify your mobile OTP first.');
+      return;
+    }
     final mobile = _mobileCtrl.text.trim(), name = _nameCtrl.text.trim();
     final h = double.tryParse(_heightCtrl.text.trim()),
         w = double.tryParse(_weightCtrl.text.trim());
@@ -608,26 +636,17 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-          title: Text(_isNewUser ? 'Complete Registration' : 'Mobile Login')),
+      appBar: AppBar(title: Text(_otpVerified ? 'Complete Registration' : _otpSent ? 'Verify Mobile OTP' : 'OTP Login / Register')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Icon(_isNewUser ? Icons.person_add_alt_1 : Icons.phone_android,
-              size: 54, color: Colors.teal),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Icon(_otpVerified ? Icons.person_add_alt_1 : Icons.verified_user, size: 54, color: Colors.teal),
           const SizedBox(height: 10),
-          Text(
-              _isNewUser
-                  ? 'New Number — Create Your Profile'
-                  : 'Enter Mobile Number to Login or Register',
-              textAlign: TextAlign.center,
-              style:
-                  const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+          Text(_otpVerified ? 'Mobile Verified — Create Profile' : _otpSent ? (_isNewUser ? 'New Number — Verify OTP to Register' : 'Welcome Back — Verify OTP to Login') : 'Enter Mobile Number for OTP', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
           TextField(
             controller: _mobileCtrl,
-            enabled: !_checkedMobile,
+            enabled: !_otpSent,
             keyboardType: TextInputType.phone,
             maxLength: 10,
             decoration: InputDecoration(
@@ -636,104 +655,58 @@ class _AuthPageState extends State<AuthPage> {
               prefixIcon: const Icon(Icons.phone),
               border: const OutlineInputBorder(),
               counterText: '',
-              suffixIcon: _checkedMobile
-                  ? IconButton(
-                      icon: const Icon(Icons.edit),
-                      onPressed: () => setState(() {
-                            _checkedMobile = false;
-                            _isNewUser = false;
-                          }))
-                  : null,
+              suffixIcon: _otpSent ? IconButton(icon: const Icon(Icons.edit), onPressed: () => setState(() { _otpSent = false; _otpVerified = false; _isNewUser = false; _generatedOtp = null; _errorMsg = null; })) : null,
             ),
           ),
-          if (!_checkedMobile) ...[
+          if (!_otpSent) ...[
             const SizedBox(height: 16),
-            ElevatedButton.icon(
-                onPressed: _lookupMobile,
-                icon: const Icon(Icons.login),
-                label: const Text('Continue with Mobile Number'),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.teal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14))),
+            ElevatedButton.icon(onPressed: _sendOtp, icon: const Icon(Icons.sms), label: const Text('Send 6-Digit OTP'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14))),
           ],
-          if (_isNewUser) ...[
+          if (_otpSent && !_otpVerified) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.teal.shade200)),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text('OTP Code: $_generatedOtp', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.teal.shade900)),
+                TextButton(onPressed: _sendOtp, child: const Text('Resend OTP')),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: _otpCtrl, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Enter 6-Digit OTP', prefixIcon: Icon(Icons.lock_outline), border: OutlineInputBorder(), counterText: '')),
             const SizedBox(height: 14),
-            TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Full Name',
-                    prefixIcon: Icon(Icons.person),
-                    border: OutlineInputBorder())),
+            ElevatedButton.icon(onPressed: _verifyOtp, icon: const Icon(Icons.check_circle_outline), label: Text(_isNewUser ? 'Verify OTP & Continue' : 'Verify OTP & Login'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14))),
+          ],
+          if (_otpVerified && _isNewUser) ...[
+            const SizedBox(height: 14),
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Full Name', prefixIcon: Icon(Icons.person), border: OutlineInputBorder())),
             const SizedBox(height: 14),
             Row(children: [
-              Expanded(
-                  child: TextField(
-                      controller: _heightCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Height (cm)',
-                          border: OutlineInputBorder()))),
+              Expanded(child: TextField(controller: _heightCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Height (cm)', border: OutlineInputBorder()))),
               const SizedBox(width: 12),
-              Expanded(
-                  child: TextField(
-                      controller: _weightCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Weight (kg)',
-                          border: OutlineInputBorder()))),
+              Expanded(child: TextField(controller: _weightCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weight (kg)', border: OutlineInputBorder()))),
             ]),
             const SizedBox(height: 12),
             Row(children: [
-              Checkbox(
-                  value: _acceptedTerms,
-                  activeColor: Colors.teal,
-                  onChanged: (v) => setState(() {
-                        _acceptedTerms = v ?? false;
-                        _errorMsg = null;
-                      })),
-              Expanded(
-                  child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                    const Text('I accept the '),
-                    GestureDetector(
-                        onTap: _showTermsDialog,
-                        child: const Text('Terms & Conditions',
-                            style: TextStyle(
-                                color: Colors.teal,
-                                fontWeight: FontWeight.bold,
-                                decoration: TextDecoration.underline))),
-                  ])),
+              Checkbox(value: _acceptedTerms, activeColor: Colors.teal, onChanged: (v) => setState(() { _acceptedTerms = v ?? false; _errorMsg = null; })),
+              Expanded(child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                const Text('I accept the '),
+                GestureDetector(onTap: _showTermsDialog, child: const Text('Terms & Conditions', style: TextStyle(color: Colors.teal, fontWeight: FontWeight.bold, decoration: TextDecoration.underline))),
+              ])),
             ]),
             const SizedBox(height: 14),
-            ElevatedButton.icon(
-                onPressed: _register,
-                icon: const Icon(Icons.check_circle),
-                label: const Text('Register & Open Home'),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.teal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14))),
+            ElevatedButton.icon(onPressed: _register, icon: const Icon(Icons.check_circle), label: const Text('Complete Registration & Open Home'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14))),
           ],
           if (_errorMsg != null) ...[
             const SizedBox(height: 12),
-            Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.shade300)),
-                child: Text(_errorMsg!,
-                    style: TextStyle(
-                        color: Colors.red.shade800,
-                        fontWeight: FontWeight.w600))),
+            Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.red.shade300)), child: Text(_errorMsg!, style: TextStyle(color: Colors.red.shade800, fontWeight: FontWeight.w600))),
           ],
         ]),
       ),
     );
   }
 }
+
 class MainScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
   const MainScreen({super.key, required this.userData});
@@ -1605,3 +1578,4 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 }
+
