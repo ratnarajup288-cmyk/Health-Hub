@@ -1,13 +1,20 @@
-// ================= PART 1 OF 6 =================
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:pedometer/pedometer.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const HealthApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const HealthApp());
+}
 
 class HealthApp extends StatelessWidget {
   const HealthApp({super.key});
@@ -23,14 +30,30 @@ class HealthApp extends StatelessWidget {
 }
 
 class AppShareHelper {
-  static void shareOnWhatsApp() {
-    const playStoreUrl =
-        'https://google.com';
-    const message =
+  static void shareOnWhatsApp([String? customText]) {
+    const playStoreUrl = 'https://google.com';
+    final message = customText ??
         '🌿 *Smart Health & Meal AI* 🥗\n\n'
-        'Track daily calories & macros by snapping meal photos, get AI diet plans tailored to your height & weight, and chat with an AI Health Assistant!\n\n'
+        'Track calories, steps, water intake, scan meal photos & barcodes, and get AI diet plans!\n\n'
         '📲 Download now:\n$playStoreUrl';
     Share.share(message, subject: 'Smart Health & Meal AI');
+  }
+}
+
+class HomeWidgetSync {
+  static Future<void> update({
+    required int steps,
+    required int burnedKcal,
+    required int eatenKcal,
+    required int waterMl,
+  }) async {
+    try {
+      await HomeWidget.saveWidgetData<String>(
+          'widget_stats', 'Steps: $steps | Burned: $burnedKcal kcal');
+      await HomeWidget.saveWidgetData<String>(
+          'widget_balance', 'Eaten: $eatenKcal kcal | Water: $waterMl ml');
+      await HomeWidget.updateWidget(androidName: 'HealthHomeWidget');
+    } catch (_) {}
   }
 }
 
@@ -62,9 +85,55 @@ class UserStorage {
     await prefs.setString('active_mobile', mobile);
   }
 }
+class BarcodeNutritionService {
+  static Future<Map<String, dynamic>> fetchProduct(String barcode) async {
+    try {
+      final url = Uri.parse(
+          'https://openfoodfacts.org');
+      final res = await http.get(url);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['status'] == 1 && data['product'] != null) {
+          final p = data['product'];
+          final n = p['nutriments'] ?? {};
+          final name = (p['product_name'] ?? 'Packaged Food ($barcode)').toString();
+          final kcal = ((n['energy-kcal_100g'] ?? n['energy-kcal'] ?? 150) as num).round();
+          final protein = ((n['proteins_100g'] ?? 4) as num).round();
+          final fat = ((n['fat_100g'] ?? 5) as num).round();
+          final carbs = ((n['carbohydrates_100g'] ?? 20) as num).round();
+          return {
+            'ok': true,
+            'data': {
+              'name': '$name (per 100g)',
+              'kcal': kcal,
+              'protein': protein,
+              'fat': fat,
+              'carbs': carbs,
+              'status': 'BARCODE VERIFIED ✅',
+              'tip': 'Scanned barcode $barcode. Adjust portion if eating more or less than 100g.'
+            }
+          };
+        }
+      }
+      return {'ok': false, 'error': 'Product not found for barcode $barcode.'};
+    } catch (e) {
+      return {'ok': false, 'error': 'Barcode lookup error: $e'};
+    }
+  }
+}
 
 class GeminiService {
- static const String _proxyUrl = 'https://health-ai-proxy.ratnaraju-p288.workers.dev/';
+  static const String _proxyUrl = 'https://workers.dev';
+
+  static String _extractText(String body) {
+    final decoded = jsonDecode(body) as Map<String, dynamic>;
+    final candidates = decoded['candidates'] as List<dynamic>;
+    final first = candidates.first as Map<String, dynamic>;
+    final content = first['content'] as Map<String, dynamic>;
+    final parts = content['parts'] as List<dynamic>;
+    final firstPart = parts.first as Map<String, dynamic>;
+    return firstPart['text'].toString();
+  }
 
   static Future<Map<String, dynamic>> analyzeMeal({
     required String foodText,
@@ -102,22 +171,18 @@ class GeminiService {
         }),
       );
       if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        String text =
-            decoded['candidates'][0]['content']['parts'][0]['text'];
-        text = text.replaceAll('```json', '').replaceAll('```', '').trim();
+        String text = _extractText(res.body)
+            .replaceAll('```json', '')
+            .replaceAll('```', '')
+            .trim();
         return {'ok': true, 'data': jsonDecode(text) as Map<String, dynamic>};
       } else {
-        return {
-          'ok': false,
-          'error': 'Server error (${res.statusCode}): ${res.body}'
-        };
+        return {'ok': false, 'error': 'Server error (${res.statusCode})'};
       }
     } catch (e) {
       return {'ok': false, 'error': 'Network error: $e'};
     }
   }
-// ================= PART 2 OF 6 =================
   static Future<Map<String, String>?> generateDailyTip({
     required double bmi,
     required String goal,
@@ -150,10 +215,10 @@ class GeminiService {
         }),
       );
       if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        String text =
-            decoded['candidates'][0]['content']['parts'][0]['text'];
-        text = text.replaceAll('```json', '').replaceAll('```', '').trim();
+        String text = _extractText(res.body)
+            .replaceAll('```json', '')
+            .replaceAll('```', '')
+            .trim();
         final map = jsonDecode(text) as Map<String, dynamic>;
         return {'title': '${map['title']}', 'body': '${map['body']}'};
       }
@@ -194,20 +259,51 @@ class GeminiService {
         }),
       );
       if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        String text =
-            decoded['candidates'][0]['content']['parts'][0]['text'];
-        text = text.replaceAll('```json', '').replaceAll('```', '').trim();
+        String text = _extractText(res.body)
+            .replaceAll('```json', '')
+            .replaceAll('```', '')
+            .trim();
         return {'ok': true, 'data': jsonDecode(text) as Map<String, dynamic>};
       } else {
-        return {
-          'ok': false,
-          'error': 'Server error (${res.statusCode}): ${res.body}'
-        };
+        return {'ok': false, 'error': 'Server error (${res.statusCode})'};
       }
     } catch (e) {
       return {'ok': false, 'error': 'Network error: $e'};
     }
+  }
+
+  static Future<String> generateWeeklyReport({
+    required Map<String, dynamic> userData,
+    required int totalMeals7d,
+    required int avgKcal7d,
+    required int totalSteps7d,
+    required int avgWater7d,
+    required int streakDays,
+  }) async {
+    final uri = Uri.parse(_proxyUrl);
+    final prompt =
+        'Generate an encouraging 7-Day AI Health Report for ${userData['name']} (Goal: ${userData['goal']}, Diet: ${userData['diet']}, Weight: ${userData['currW']} kg). '
+        'Last 7 days stats: $totalMeals7d meals logged, ~$avgKcal7d avg daily kcal, $totalSteps7d total steps, ~$avgWater7d ml avg daily water, $streakDays-day active streak. '
+        'Write 3 short bullet points: 1) Biggest win, 2) Nutrition/Activity balance insight, 3) Next week action focus. Keep it under 90 words.';
+    try {
+      final res = await http.post(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [
+            {
+              'parts': [
+                {'text': prompt}
+              ]
+            }
+          ]
+        }),
+      );
+      if (res.statusCode == 200) {
+        return _extractText(res.body).trim();
+      }
+    } catch (_) {}
+    return '• Great consistency keeping a $streakDays-day streak!\n• You logged $totalMeals7d meals (~$avgKcal7d kcal/day) and walked $totalSteps7d steps.\n• Focus next week on hitting your daily water and step goals consistently.';
   }
 
   static Future<String> chatHealth({
@@ -264,9 +360,7 @@ class GeminiService {
         body: jsonEncode({'contents': contents}),
       );
       if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        return decoded['candidates'][0]['content']['parts'][0]['text'].toString().trim();
-
+        return _extractText(res.body).trim();
       } else {
         return 'Sorry, AI server returned error ${res.statusCode}. Please try again.';
       }
@@ -275,7 +369,6 @@ class GeminiService {
     }
   }
 }
-// ================= PART 3 OF 8 =================
 class SplashRouter extends StatefulWidget {
   const SplashRouter({super.key});
   @override
@@ -332,7 +425,7 @@ class LandingPage extends StatelessWidget {
                   color: Colors.white)),
           const SizedBox(height: 12),
           const Text(
-              'Snap meal photos for Gemini Vision macro analysis, get AI daily food plans for your height & weight, and chat about health conditions.',
+              'Snap meal photos & scan barcodes, track steps & water, earn health streaks, and get AI diet coaching.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 15, color: Colors.white70)),
           const SizedBox(height: 36),
@@ -352,7 +445,50 @@ class LandingPage extends StatelessWidget {
     );
   }
 }
-// ================= PART 4A =================
+
+class BarcodeScannerPage extends StatefulWidget {
+  const BarcodeScannerPage({super.key});
+  @override
+  State<BarcodeScannerPage> createState() => _BarcodeScannerPageState();
+}
+
+class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
+  bool _scanned = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scan Food Barcode')),
+      body: Stack(
+        children: [
+          MobileScanner(
+            onDetect: (capture) {
+              if (_scanned) return;
+              final barcodes = capture.barcodes;
+              if (barcodes.isNotEmpty && barcodes.first.rawValue != null) {
+                _scanned = true;
+                Navigator.pop(context, barcodes.first.rawValue);
+              }
+            },
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              margin: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: Colors.black87, borderRadius: BorderRadius.circular(10)),
+              child: const Text(
+                'Point camera at any packaged food barcode',
+                style: TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            ),
+          )
+        ],
+      ),
+    );
+  }
+}
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
   @override
@@ -400,8 +536,8 @@ class _AuthPageState extends State<AuthPage> {
         title: const Text('Terms & Conditions'),
         content: const SingleChildScrollView(
           child: Text(
-            '1. Health Disclaimer: Smart Health & Meal AI provides general BMI, diet recommendations, and AI health information for educational purposes and is not medical advice.\n\n'
-            '2. Saved Data: Your profile, weight logs, and daily calorie/protein/fat history are saved on your phone under your mobile number.\n\n'
+            '1. Health Disclaimer: Smart Health & Meal AI provides general BMI, step tracking, diet recommendations, and AI health information for educational purposes and is not medical advice.\n\n'
+            '2. Saved Data: Your profile, weight logs, step history, hydration logs, and daily calorie history are saved locally on your phone under your mobile number.\n\n'
             '3. AI Vision Privacy: Meal photos and chat prompts are processed securely via Google Gemini only when you request analysis.',
             style: TextStyle(fontSize: 13, height: 1.4),
           ),
@@ -455,6 +591,8 @@ class _AuthPageState extends State<AuthPage> {
         {'dateKey': todayKey, 'w': w}
       ],
       'mealLogs': [],
+      'stepLogs': {todayKey: 0},
+      'waterLogs': {todayKey: 0},
     };
     await UserStorage.saveUser(mobile, newUserData);
     if (!mounted) return;
@@ -593,7 +731,6 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 }
-// ================= PART 4B =================
 class MainScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
   const MainScreen({super.key, required this.userData});
@@ -604,10 +741,82 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _tab = 0;
   late Map<String, dynamic> _data = Map<String, dynamic>.from(widget.userData);
+  StreamSubscription<StepCount>? _stepSub;
+  int? _baselineDeviceSteps;
+
   String _dateKey(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-  Future<void> _persist() async =>
-      await UserStorage.saveUser(_data['mobile'], _data);
+
+  @override
+  void initState() {
+    super.initState();
+    _data['stepLogs'] ??= <String, dynamic>{};
+    _data['waterLogs'] ??= <String, dynamic>{};
+    _initPedometer();
+    _syncWidget();
+  }
+
+  @override
+  void dispose() {
+    _stepSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initPedometer() async {
+    try {
+      final status = await Permission.activityRecognition.request();
+      if (!status.isGranted) return;
+      _stepSub = Pedometer.stepCountStream.listen((StepCount event) async {
+        final todayKey = _dateKey(DateTime.now());
+        final stepLogs = Map<String, dynamic>.from(_data['stepLogs'] ?? {});
+        final savedToday = (stepLogs[todayKey] as num?)?.toInt() ?? 0;
+        _baselineDeviceSteps ??= event.steps - savedToday;
+        int currentToday = event.steps - _baselineDeviceSteps!;
+        if (currentToday < 0) {
+          _baselineDeviceSteps = event.steps;
+          currentToday = 0;
+        }
+        if (mounted) {
+          setState(() {
+            stepLogs[todayKey] = currentToday;
+            _data['stepLogs'] = stepLogs;
+          });
+          await _persist();
+        }
+      }, onError: (_) {});
+    } catch (_) {}
+  }
+
+  int _burnedFromSteps(int steps) {
+    final w = (_data['currW'] as num?)?.toDouble() ?? 70.0;
+    return (steps * w * 0.0005).round();
+  }
+
+  Future<void> _syncWidget() async {
+    final todayKey = _dateKey(DateTime.now());
+    final stepLogs = Map<String, dynamic>.from(_data['stepLogs'] ?? {});
+    final waterLogs = Map<String, dynamic>.from(_data['waterLogs'] ?? {});
+    final mealLogs = List<Map<String, dynamic>>.from(
+        (_data['mealLogs'] as List).map((e) => Map<String, dynamic>.from(e)));
+    final steps = (stepLogs[todayKey] as num?)?.toInt() ?? 0;
+    final water = (waterLogs[todayKey] as num?)?.toInt() ?? 0;
+    int eaten = 0;
+    for (final m in mealLogs.where((m) => m['dateKey'] == todayKey)) {
+      eaten += (m['kcal'] as num).toInt();
+    }
+    await HomeWidgetSync.update(
+      steps: steps,
+      burnedKcal: _burnedFromSteps(steps),
+      eatenKcal: eaten,
+      waterMl: water,
+    );
+  }
+
+  Future<void> _persist() async {
+    await UserStorage.saveUser(_data['mobile'], _data);
+    await _syncWidget();
+  }
+
   Future<void> _logout() async {
     await UserStorage.setActiveMobile(null);
     if (!mounted) return;
@@ -621,12 +830,35 @@ class _MainScreenState extends State<MainScreen> {
         (_data['weightLogs'] as List).map((e) => Map<String, dynamic>.from(e)));
     final mealLogs = List<Map<String, dynamic>>.from(
         (_data['mealLogs'] as List).map((e) => Map<String, dynamic>.from(e)));
+    final stepLogs = Map<String, dynamic>.from(_data['stepLogs'] ?? {});
+    final waterLogs = Map<String, dynamic>.from(_data['waterLogs'] ?? {});
+
     return Scaffold(
       body: _tab == 0
           ? HomeTab(
               userData: _data,
               weightLogs: weightLogs,
               mealLogs: mealLogs,
+              stepLogs: stepLogs,
+              waterLogs: waterLogs,
+              onAddWater: (int addMl) async {
+                final todayKey = _dateKey(DateTime.now());
+                final cur = (waterLogs[todayKey] as num?)?.toInt() ?? 0;
+                setState(() {
+                  waterLogs[todayKey] = (cur + addMl).clamp(0, 10000);
+                  _data['waterLogs'] = waterLogs;
+                });
+                await _persist();
+              },
+              onAddStepsManual: (int addSteps) async {
+                final todayKey = _dateKey(DateTime.now());
+                final cur = (stepLogs[todayKey] as num?)?.toInt() ?? 0;
+                setState(() {
+                  stepLogs[todayKey] = (cur + addSteps).clamp(0, 100000);
+                  _data['stepLogs'] = stepLogs;
+                });
+                await _persist();
+              },
               onAddMeal: (meal) async {
                 setState(() {
                   mealLogs.add(meal);
@@ -669,7 +901,7 @@ class _MainScreenState extends State<MainScreen> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(
-              icon: Icon(Icons.home), label: 'Home & Meals'),
+              icon: Icon(Icons.home), label: 'Home & Activity'),
           NavigationDestination(
               icon: Icon(Icons.chat_bubble_outline), label: 'AI Health Chat'),
           NavigationDestination(
@@ -679,10 +911,11 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 }
-// ================= PART 5A =================
 class HomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
   final List<Map<String, dynamic>> weightLogs, mealLogs;
+  final Map<String, dynamic> stepLogs, waterLogs;
+  final Future<void> Function(int) onAddWater, onAddStepsManual;
   final Future<void> Function(Map<String, dynamic>) onAddMeal;
   final Future<void> Function(double) onLogW;
   final VoidCallback onEdit, onLogout;
@@ -691,6 +924,10 @@ class HomeTab extends StatefulWidget {
       required this.userData,
       required this.weightLogs,
       required this.mealLogs,
+      required this.stepLogs,
+      required this.waterLogs,
+      required this.onAddWater,
+      required this.onAddStepsManual,
       required this.onAddMeal,
       required this.onLogW,
       required this.onEdit,
@@ -704,9 +941,9 @@ class _HomeTabState extends State<HomeTab> {
   final ImagePicker _picker = ImagePicker();
   late String _selectedDateKey = _dateKey(DateTime.now());
   File? _selectedImage;
-  String? _identified, _status, _tip, _mealPlanError;
+  String? _identified, _status, _tip, _mealPlanError, _weeklyReport;
   int _estKcal = 0, _estProtein = 0, _estFat = 0, _estCarbs = 0;
-  bool _analyzing = false, _loadingTip = false, _loadingMealPlan = false;
+  bool _analyzing = false, _loadingTip = false, _loadingMealPlan = false, _loadingReport = false;
   Map<String, dynamic>? _dailyMealPlan;
   Map<String, String> _aiTip = {
     'title': 'Loading AI Health Tip... ✨',
@@ -727,25 +964,10 @@ class _HomeTabState extends State<HomeTab> {
     final now = DateTime.now();
     if (key == _dateKey(now)) return 'Today';
     if (key == _dateKey(now.subtract(const Duration(days: 1)))) return 'Yesterday';
-    if (key == _dateKey(now.subtract(const Duration(days: 2)))) {
-      return 'Day Before Yesterday';
-    }
+    if (key == _dateKey(now.subtract(const Duration(days: 2)))) return '2 Days Ago';
     final parts = key.split('-');
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec'
-    ];
-    return '${int.parse(parts.elementAt(2))} ${months.elementAt(int.parse(parts.elementAt(1)) - 1)}';
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return '${int.parse(parts[2])} ${months[int.parse(parts[1]) - 1]}';
   }
 
   double _calculateBmi() {
@@ -762,6 +984,85 @@ class _HomeTabState extends State<HomeTab> {
               ? 'Overweight'
               : 'Obese';
 
+  int _calculateStreak() {
+    int streak = 0;
+    DateTime day = DateTime.now();
+    for (int i = 0; i < 60; i++) {
+      final k = _dateKey(day);
+      final hasMeal = widget.mealLogs.any((m) => m['dateKey'] == k);
+      final steps = (widget.stepLogs[k] as num?)?.toInt() ?? 0;
+      final water = (widget.waterLogs[k] as num?)?.toInt() ?? 0;
+      if (hasMeal || steps > 0 || water > 0) {
+        streak++;
+        day = day.subtract(const Duration(days: 1));
+      } else if (i == 0) {
+        day = day.subtract(const Duration(days: 1));
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  Future<void> _fetchWeeklyReport() async {
+    setState(() => _loadingReport = true);
+    int meals7 = 0, kcal7 = 0, steps7 = 0, water7 = 0;
+    final now = DateTime.now();
+    for (int i = 0; i < 7; i++) {
+      final k = _dateKey(now.subtract(Duration(days: i)));
+      final dayM = widget.mealLogs.where((m) => m['dateKey'] == k);
+      meals7 += dayM.length;
+      for (final m in dayM) {
+        kcal7 += (m['kcal'] as num).toInt();
+      }
+      steps7 += (widget.stepLogs[k] as num?)?.toInt() ?? 0;
+      water7 += (widget.waterLogs[k] as num?)?.toInt() ?? 0;
+    }
+    final report = await GeminiService.generateWeeklyReport(
+      userData: widget.userData,
+      totalMeals7d: meals7,
+      avgKcal7d: (kcal7 / 7).round(),
+      totalSteps7d: steps7,
+      avgWater7d: (water7 / 7).round(),
+      streakDays: _calculateStreak(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _loadingReport = false;
+      _weeklyReport = report;
+    });
+  }
+
+  Future<void> _scanBarcode() async {
+    final code = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const BarcodeScannerPage()),
+    );
+    if (code == null || code.isEmpty || !mounted) return;
+    setState(() {
+      _analyzing = true;
+      _status = null;
+    });
+    final res = await BarcodeNutritionService.fetchProduct(code);
+    if (!mounted) return;
+    setState(() {
+      _analyzing = false;
+      if (res['ok'] == true) {
+        final d = res['data'] as Map<String, dynamic>;
+        _identified = '${d['name']}';
+        _estKcal = (d['kcal'] as num).toInt();
+        _estProtein = (d['protein'] as num).toInt();
+        _estFat = (d['fat'] as num).toInt();
+        _estCarbs = (d['carbs'] as num).toInt();
+        _status = '${d['status']}';
+        _tip = '${d['tip']}';
+      } else {
+        _identified = 'Barcode $code';
+        _status = 'NOT FOUND ⚠️';
+        _tip = '${res['error']}';
+      }
+    });
+  }
   Future<void> _fetchDailyMealPlan() async {
     setState(() {
       _loadingMealPlan = true;
@@ -796,7 +1097,6 @@ class _HomeTabState extends State<HomeTab> {
       todayKcal += (m['kcal'] as num).toInt();
       todayProtein += (m['protein'] as num).toInt();
     }
-
     final liveTip = await GeminiService.generateDailyTip(
       bmi: bmi,
       goal: widget.userData['goal'],
@@ -806,19 +1106,13 @@ class _HomeTabState extends State<HomeTab> {
       todayKcal: todayKcal,
       todayProtein: todayProtein,
     );
-
     if (!mounted) return;
     setState(() {
       _loadingTip = false;
-      if (liveTip != null) {
-        _aiTip = liveTip;
-      } else {
-        _aiTip = {
-          'title': 'Balanced Plate Reminder 🥗',
-          'body':
-              'Fill half your plate with fiber-rich vegetables, a quarter with ${widget.userData['diet']} protein, and stay hydrated.'
-        };
-      }
+      _aiTip = liveTip ?? {
+        'title': 'Balanced Plate Reminder 🥗',
+        'body': 'Fill half your plate with vegetables, a quarter with ${widget.userData['diet']} protein, and stay hydrated.'
+      };
     });
   }
 
@@ -832,8 +1126,7 @@ class _HomeTabState extends State<HomeTab> {
             title: const Text('Take Photo with Camera'),
             onTap: () async {
               Navigator.pop(ctx);
-              final picked = await _picker.pickImage(
-                  source: ImageSource.camera, imageQuality: 75);
+              final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 75);
               if (picked != null) setState(() => _selectedImage = File(picked.path));
             },
           ),
@@ -842,8 +1135,7 @@ class _HomeTabState extends State<HomeTab> {
             title: const Text('Choose Photo from Gallery'),
             onTap: () async {
               Navigator.pop(ctx);
-              final picked = await _picker.pickImage(
-                  source: ImageSource.gallery, imageQuality: 75);
+              final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 75);
               if (picked != null) setState(() => _selectedImage = File(picked.path));
             },
           ),
@@ -855,20 +1147,17 @@ class _HomeTabState extends State<HomeTab> {
   Future<void> _analyze() async {
     final text = _foodCtrl.text.trim();
     if (text.isEmpty && _selectedImage == null) return;
-
     setState(() {
       _analyzing = true;
       _status = null;
     });
-    final bmi = _calculateBmi();
     final result = await GeminiService.analyzeMeal(
       foodText: text,
       imageFile: _selectedImage,
-      bmi: bmi,
+      bmi: _calculateBmi(),
       goal: widget.userData['goal'],
       diet: widget.userData['diet'],
     );
-
     if (!mounted) return;
     setState(() {
       _analyzing = false;
@@ -888,26 +1177,33 @@ class _HomeTabState extends State<HomeTab> {
       }
     });
   }
-// ================= PART 5B-1 =================
+
+  Widget _macroTile(String label, String val, Color c) => Column(children: [
+        Text(val, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: c)),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+      ]);
+
+  Widget _mealPlanRow(String title, String desc) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 95, child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+          Expanded(child: Text(desc, style: const TextStyle(fontSize: 12))),
+        ]),
+      );
   @override
   Widget build(BuildContext context) {
     final bmi = _calculateBmi();
     final currW = (widget.userData['currW'] as num).toDouble();
     final targW = (widget.userData['targW'] as num).toDouble();
-    final startW = (widget.userData['startW'] as num).toDouble();
     final heightCm = (widget.userData['heightCm'] as num).toDouble();
     final now = DateTime.now();
-    final baseDates = [
-      _dateKey(now.subtract(const Duration(days: 2))),
-      _dateKey(now.subtract(const Duration(days: 1))),
-      _dateKey(now),
-    ];
+    final todayKey = _dateKey(now);
+    final baseDates = [_dateKey(now.subtract(const Duration(days: 2))), _dateKey(now.subtract(const Duration(days: 1))), todayKey];
     for (final m in widget.mealLogs) {
       if (!baseDates.contains(m['dateKey'])) baseDates.insert(0, m['dateKey']);
     }
 
-    final dayMeals =
-        widget.mealLogs.where((m) => m['dateKey'] == _selectedDateKey).toList();
+    final dayMeals = widget.mealLogs.where((m) => m['dateKey'] == _selectedDateKey).toList();
     int totalKcal = 0, totalProtein = 0, totalFat = 0, totalCarbs = 0;
     for (final m in dayMeals) {
       totalKcal += (m['kcal'] as num).toInt();
@@ -916,739 +1212,374 @@ class _HomeTabState extends State<HomeTab> {
       totalCarbs += (m['carbs'] as num).toInt();
     }
 
+    final selSteps = (widget.stepLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
+    final burnedKcal = (selSteps * currW * 0.0005).round();
+    final netKcal = totalKcal - burnedKcal;
+    final selWater = (widget.waterLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
+    final waterGoal = (currW * 35).round().clamp(1500, 4500);
+    final streak = _calculateStreak();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Health & Meal AI'),
         actions: [
-          IconButton(
-              icon: const Icon(Icons.share, color: Colors.green),
-              tooltip: 'Share on WhatsApp',
-              onPressed: AppShareHelper.shareOnWhatsApp),
-          IconButton(
-              icon: const Icon(Icons.person),
-              tooltip: 'Personal Details',
-              onPressed: widget.onEdit),
-          IconButton(
-              icon: const Icon(Icons.logout),
-              tooltip: 'Logout',
-              onPressed: widget.onLogout),
+          IconButton(icon: const Icon(Icons.share, color: Colors.green), onPressed: () => AppShareHelper.shareOnWhatsApp()),
+          IconButton(icon: const Icon(Icons.person), onPressed: widget.onEdit),
+          IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
         ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  color: Colors.teal.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.teal.shade200)),
-              child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                          Text('Hi, ${widget.userData['name']}! 👋',
-                              style: const TextStyle(
-                                  fontSize: 19, fontWeight: FontWeight.bold),
-                              overflow: TextOverflow.ellipsis),
-                          Text(
-                              '${heightCm.toStringAsFixed(0)} cm • $currW kg • ${widget.userData['goal']}',
-                              style: TextStyle(
-                                  fontSize: 12, color: Colors.teal.shade800),
-                              overflow: TextOverflow.ellipsis),
-                        ])),
-                    const SizedBox(width: 8),
-                    Chip(
-                        backgroundColor: Colors.teal.shade700,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        label: Text(
-                            'BMI ${bmi.toStringAsFixed(1)} (${_bmiCategory(bmi)})',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 11))),
-                  ]),
-            ),
-            const SizedBox(height: 16),
-            const Text('Daily Intake History (Calories, Protein & Fat)',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                  children: baseDates.map((dKey) {
-                final selected = dKey == _selectedDateKey;
-                return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                        label: Text(_friendlyDate(dKey)),
-                        selected: selected,
-                        selectedColor: Colors.teal,
-                        labelStyle: TextStyle(
-                            color: selected ? Colors.white : Colors.black87,
-                            fontWeight: FontWeight.bold),
-                        onSelected: (_) =>
-                            setState(() => _selectedDateKey = dKey)));
-              }).toList()),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  color: Colors.indigo.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.indigo.shade200)),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${_friendlyDate(_selectedDateKey)} Total Nutrition',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.indigo.shade900)),
-                    const SizedBox(height: 10),
-                    Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _macroTile('Calories', '$totalKcal kcal',
-                              Colors.deepOrange),
-                          _macroTile(
-                              'Protein', '${totalProtein}g', Colors.teal),
-                          _macroTile(
-                              'Fat', '${totalFat}g', Colors.amber.shade900),
-                          _macroTile(
-                              'Carbs', '${totalCarbs}g', Colors.blue.shade800),
-                        ]),
-                    if (dayMeals.isNotEmpty) ...[
-                      const Divider(height: 18),
-                      ...dayMeals.map((m) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Text(
-                              '• ${m['name']} — ${m['kcal']} kcal | P: ${m['protein']}g | F: ${m['fat']}g',
-                              style: const TextStyle(fontSize: 12)))),
-                    ] else
-                      const Padding(
-                          padding: EdgeInsets.only(top: 8),
-                          child: Text('No meals logged for this date yet.',
-                              style:
-                                  TextStyle(fontSize: 12, color: Colors.grey))),
-                  ]),
-            ),
-            const Divider(height: 28),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Expanded(
-                  child: Text('AI Daily Food Plan (Height & Weight Based) 🥗',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold))),
-              TextButton.icon(
-                  onPressed: _loadingMealPlan ? null : _fetchDailyMealPlan,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: Text(_loadingMealPlan ? 'Creating...' : 'Refresh')),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.teal.shade200)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Hi, ${widget.userData['name']}! 👋', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text('${heightCm.toStringAsFixed(0)} cm • $currW kg • ${widget.userData['goal']}', style: TextStyle(fontSize: 12, color: Colors.teal.shade800)),
+              ])),
+              Chip(backgroundColor: Colors.teal.shade700, label: Text('BMI ${bmi.toStringAsFixed(1)} (${_bmiCategory(bmi)})', style: const TextStyle(color: Colors.white, fontSize: 11))),
             ]),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.shade300)),
-              child: _loadingMealPlan
-                  ? const Center(
-                      child: Padding(
-                          padding: EdgeInsets.all(12),
-                          child: CircularProgressIndicator()))
-                  : _dailyMealPlan != null
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                              Text(
-                                  'Daily Target: ~${_dailyMealPlan!['targetKcal']} kcal (${heightCm.toStringAsFixed(0)} cm, $currW kg, ${widget.userData['diet']})',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.amber.shade900,
-                                      fontSize: 13)),
-                              const Divider(height: 14),
-                              _mealPlanRow('🌅 Breakfast',
-                                  '${_dailyMealPlan!['breakfast']}'),
-                              _mealPlanRow(
-                                  '☀️ Lunch', '${_dailyMealPlan!['lunch']}'),
-                              _mealPlanRow(
-                                  '🍎 Snack', '${_dailyMealPlan!['snack']}'),
-                              _mealPlanRow(
-                                  '🌙 Dinner', '${_dailyMealPlan!['dinner']}'),
-                              const SizedBox(height: 6),
-                              Text('💡 ${_dailyMealPlan!['note']}',
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontStyle: FontStyle.italic,
-                                      color: Colors.black87)),
-                            ])
-                      : Text(
-                          _mealPlanError ??
-                              'Tap Refresh to generate your personalized AI daily meal plan.',
-                          style: const TextStyle(fontSize: 13)),
-            ),
-// ================= PART 5B-2 =================
-            const Divider(height: 28),
-            const Text('Snap or Upload Meal for Gemini Vision AI',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            if (_selectedImage != null) ...[
-              Stack(alignment: Alignment.topRight, children: [
-                ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.file(_selectedImage!,
-                        height: 170, width: double.infinity, fit: BoxFit.cover)),
-                IconButton(
-                    icon: const CircleAvatar(
-                        backgroundColor: Colors.black54,
-                        child: Icon(Icons.close, color: Colors.white, size: 18)),
-                    onPressed: () => setState(() => _selectedImage = null)),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.shade200)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text('🔥 $streak-Day Active Streak', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange.shade900)),
+                Text('Milestone Badges', style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
               ]),
-              const SizedBox(height: 8),
-            ],
-            TextField(
-                controller: _foodCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Optional note (or just upload food photo)',
-                    border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                  child: OutlinedButton.icon(
-                      onPressed: _pickImageSource,
-                      icon: const Icon(Icons.camera_alt),
-                      label: const Text('Camera / Gallery'))),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: ElevatedButton.icon(
-                      onPressed: _analyzing ? null : _analyze,
-                      icon: const Icon(Icons.auto_awesome),
-                      label: Text(_analyzing ? 'Scanning...' : 'AI Check'),
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.teal,
-                          foregroundColor: Colors.white))),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                Chip(label: const Text('🌱 First Step', style: TextStyle(fontSize: 11)), backgroundColor: streak >= 1 ? Colors.green.shade100 : Colors.grey.shade200),
+                Chip(label: const Text('⚡ 3-Day Streak', style: TextStyle(fontSize: 11)), backgroundColor: streak >= 3 ? Colors.amber.shade200 : Colors.grey.shade200),
+                Chip(label: const Text('🏆 7-Day Warrior', style: TextStyle(fontSize: 11)), backgroundColor: streak >= 7 ? Colors.amber.shade300 : Colors.grey.shade200),
+                Chip(label: const Text('👟 10K Club', style: TextStyle(fontSize: 11)), backgroundColor: selSteps >= 10000 ? Colors.teal.shade100 : Colors.grey.shade200),
+                Chip(label: const Text('💧 Hydrated', style: TextStyle(fontSize: 11)), backgroundColor: selWater >= waterGoal ? Colors.blue.shade100 : Colors.grey.shade200),
+              ]),
             ]),
-            if (_analyzing)
-              const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: LinearProgressIndicator()),
-            if (_status != null) ...[
+          ),
+          const SizedBox(height: 14),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: baseDates.map((dKey) {
+              final selected = dKey == _selectedDateKey;
+              return Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(_friendlyDate(dKey)), selected: selected, selectedColor: Colors.teal, labelStyle: TextStyle(color: selected ? Colors.white : Colors.black87, fontWeight: FontWeight.bold), onSelected: (_) => setState(() => _selectedDateKey = dKey)));
+            }).toList()),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green.shade200)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('👟 Steps & Burn', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 4),
+                Text('$selSteps steps', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.teal)),
+                Text('Burned: ~$burnedKcal kcal', style: const TextStyle(fontSize: 12, color: Colors.deepOrange, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(value: (selSteps / 10000).clamp(0.0, 1.0), color: Colors.teal),
+                if (_selectedDateKey == todayKey)
+                  TextButton(onPressed: () => widget.onAddStepsManual(1000), child: const Text('+1,000 Walked', style: TextStyle(fontSize: 11))),
+              ]),
+            )),
+            const SizedBox(width: 10),
+            Expanded(child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.blue.shade200)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('💧 Smart Hydration', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 4),
+                Text('$selWater / $waterGoal ml', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.blue.shade800)),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(value: (selWater / waterGoal).clamp(0.0, 1.0), color: Colors.blue),
+                if (_selectedDateKey == todayKey)
+                  Row(children: [
+                    TextButton(onPressed: () => widget.onAddWater(250), child: const Text('+250ml', style: TextStyle(fontSize: 11))),
+                    TextButton(onPressed: () => widget.onAddWater(500), child: const Text('+500ml', style: TextStyle(fontSize: 11))),
+                  ]),
+              ]),
+            )),
+          ]),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: Colors.indigo.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.indigo.shade200)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${_friendlyDate(_selectedDateKey)} Nutrition & Net Balance', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo.shade900)),
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                    color: Colors.green.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.teal)),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                          '$_identified ($_estKcal kcal • P: ${_estProtein}g • F: ${_estFat}g • C: ${_estCarbs}g)',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 4),
-                      Text(_status!,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, color: Colors.teal)),
-                      Text(_tip!, style: const TextStyle(fontSize: 13)),
-                      if (_estKcal > 0) ...[
-                        const SizedBox(height: 8),
-                        ElevatedButton.icon(
-                          onPressed: () async {
-                            await widget.onAddMeal({
-                              'dateKey': _selectedDateKey,
-                              'name': _identified!,
-                              'kcal': _estKcal,
-                              'protein': _estProtein,
-                              'fat': _estFat,
-                              'carbs': _estCarbs
-                            });
-                            setState(() {
-                              _status = null;
-                              _foodCtrl.clear();
-                              _selectedImage = null;
-                            });
-                            await _refreshAiTip();
-                          },
-                          icon: const Icon(Icons.add_task),
-                          label: Text(
-                              'Save Meal to ${_friendlyDate(_selectedDateKey)}'),
-                          style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.teal.shade800,
-                              foregroundColor: Colors.white),
-                        ),
-                      ],
-                    ]),
-              ),
-            ],
-            const Divider(height: 28),
-            const Text('Daily Weight Monitor',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                _macroTile('Eaten', '$totalKcal kcal', Colors.deepOrange),
+                _macroTile('Burned', '$burnedKcal kcal', Colors.green.shade700),
+                _macroTile('Net', '$netKcal kcal', Colors.indigo),
+                _macroTile('Protein', '${totalProtein}g', Colors.teal),
+              ]),
+              if (dayMeals.isNotEmpty) ...[
+                const Divider(height: 16),
+                ...dayMeals.map((m) => Text('• ${m['name']}: ${m['kcal']} kcal (P:${m['protein']}g F:${m['fat']}g C:${m['carbs']}g)', style: const TextStyle(fontSize: 12))),
+              ],
+            ]),
+          ),
+          const Divider(height: 24),
+          const Text('Snap Meal Photo or Scan Barcode', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (_selectedImage != null) ...[
+            ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_selectedImage!, height: 150, width: double.infinity, fit: BoxFit.cover)),
+            const SizedBox(height: 8),
+          ],
+          TextField(controller: _foodCtrl, decoration: const InputDecoration(labelText: 'Food note (or snap photo / scan barcode)', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: _pickImageSource, icon: const Icon(Icons.camera_alt, size: 18), label: const Text('Photo'))),
+            const SizedBox(width: 6),
+            Expanded(child: OutlinedButton.icon(onPressed: _scanBarcode, icon: const Icon(Icons.qr_code_scanner, size: 18), label: const Text('Barcode'))),
+            const SizedBox(width: 6),
+            Expanded(child: ElevatedButton.icon(onPressed: _analyzing ? null : _analyze, icon: const Icon(Icons.auto_awesome, size: 18), label: Text(_analyzing ? '...' : 'AI Check'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white))),
+          ]),
+          if (_analyzing) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+          if (_status != null) ...[
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey.shade300)),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Start: $startW kg',
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.grey)),
-                          Text('Current: $currW kg',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                          Text('Target: $targW kg',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.teal)),
-                        ]),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Expanded(
-                          child: TextField(
-                              controller: _wCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                  labelText: 'Log today weight (kg)',
-                                  isDense: true,
-                                  border: OutlineInputBorder()))),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                          onPressed: () async {
-                            final v = double.tryParse(_wCtrl.text);
-                            if (v != null && v > 20 && v < 300) {
-                              await widget.onLogW(v);
-                              _wCtrl.clear();
-                              await _fetchDailyMealPlan();
-                            }
-                          },
-                          child: const Text('Log')),
-                    ]),
-                    const SizedBox(height: 8),
-                    Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: widget.weightLogs
-                            .map((e) => Chip(
-                                label: Text(
-                                    '${_friendlyDate(e['dateKey'])}: ${e['w']} kg')))
-                            .toList()),
-                  ]),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.teal)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('$_identified ($_estKcal kcal • P:${_estProtein}g F:${_estFat}g C:${_estCarbs}g)', style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(_status!, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.teal)),
+                Text(_tip!, style: const TextStyle(fontSize: 12)),
+                if (_estKcal > 0)
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      await widget.onAddMeal({'dateKey': _selectedDateKey, 'name': _identified!, 'kcal': _estKcal, 'protein': _estProtein, 'fat': _estFat, 'carbs': _estCarbs});
+                      setState(() { _status = null; _foodCtrl.clear(); _selectedImage = null; });
+                      await _refreshAiTip();
+                    },
+                    icon: const Icon(Icons.add_task),
+                    label: Text('Log Meal to ${_friendlyDate(_selectedDateKey)}'),
+                  ),
+              ]),
             ),
-            const Divider(height: 28),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('Live Gemini AI Coach Tip ✨',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              TextButton.icon(
-                  onPressed: _loadingTip ? null : _refreshAiTip,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: Text(_loadingTip ? 'Thinking...' : 'New AI Tip')),
+          ],
+          const Divider(height: 24),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('📊 Weekly AI Health Report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            TextButton.icon(onPressed: _loadingReport ? null : _fetchWeeklyReport, icon: const Icon(Icons.auto_graph, size: 18), label: Text(_loadingReport ? 'Analyzing...' : 'Generate')),
+          ]),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.purple.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.purple.shade200)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_weeklyReport ?? 'Tap Generate to get your 7-day nutrition, step & hydration summary from Gemini AI.', style: const TextStyle(fontSize: 13)),
+              if (_weeklyReport != null)
+                TextButton.icon(onPressed: () => AppShareHelper.shareOnWhatsApp('📊 *My Weekly Smart Health AI Report*\n\n$_weeklyReport'), icon: const Icon(Icons.share, color: Colors.green), label: const Text('Share Report on WhatsApp')),
             ]),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                      colors: [Colors.teal.shade50, Colors.cyan.shade50]),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.teal.shade300)),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      const Icon(Icons.psychology, color: Colors.teal),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: Text(_aiTip['title']!,
-                              style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.teal.shade900))),
-                    ]),
-                    const SizedBox(height: 6),
-                    Text(_aiTip['body']!,
-                        style: const TextStyle(fontSize: 13, height: 1.4)),
-                  ]),
+          ),
+          const Divider(height: 24),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Expanded(child: Text('🥗 AI Daily Food Plan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            TextButton.icon(onPressed: _loadingMealPlan ? null : _fetchDailyMealPlan, icon: const Icon(Icons.refresh, size: 18), label: Text(_loadingMealPlan ? '...' : 'Refresh')),
+          ]),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.amber.shade300)),
+            child: _loadingMealPlan
+                ? const Center(child: CircularProgressIndicator())
+                : _dailyMealPlan != null
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Daily Target: ~${_dailyMealPlan!['targetKcal']} kcal', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber.shade900)),
+                        const Divider(height: 12),
+                        _mealPlanRow('🌅 Breakfast', '${_dailyMealPlan!['breakfast']}'),
+                        _mealPlanRow('☀️ Lunch', '${_dailyMealPlan!['lunch']}'),
+                        _mealPlanRow('🍎 Snack', '${_dailyMealPlan!['snack']}'),
+                        _mealPlanRow('🌙 Dinner', '${_dailyMealPlan!['dinner']}'),
+                        Text('💡 ${_dailyMealPlan!['note']}', style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
+                      ])
+                    : Text(_mealPlanError ?? 'Tap Refresh for your personalized daily meal plan.'),
+          ),
+          const Divider(height: 24),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Expanded(child: Text(_aiTip['title']!, style: const TextStyle(fontWeight: FontWeight.bold))),
+                IconButton(icon: const Icon(Icons.refresh, size: 18), onPressed: _loadingTip ? null : _refreshAiTip),
+              ]),
+              Text(_aiTip['body']!, style: const TextStyle(fontSize: 13)),
+            ]),
+          ),
+          const Divider(height: 24),
+          Text('Weight Tracker: Current $currW kg → Target $targW kg', style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: _wCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Log Today Weight (kg)', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              onPressed: () async {
+                final w = double.tryParse(_wCtrl.text.trim());
+                if (w != null && w >= 20 && w <= 300) {
+                  await widget.onLogW(w);
+                  _wCtrl.clear();
+                }
+              },
+              child: const Text('Save'),
             ),
-            const SizedBox(height: 16),
-          ],
-        ),
+          ]),
+        ]),
       ),
     );
-  }
-
-  Widget _mealPlanRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: RichText(
-        text: TextSpan(
-          style: const TextStyle(fontSize: 13, color: Colors.black87, height: 1.35),
-          children: [
-            TextSpan(
-                text: '$label: ',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            TextSpan(text: value),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _macroTile(String label, String val, Color col) {
-    return Column(children: [
-      Text(val,
-          style:
-              TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: col)),
- Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-    ]);
   }
 }
-// ================= PART 6A =================
 class HealthChatTab extends StatefulWidget {
   final Map<String, dynamic> userData;
   final VoidCallback onLogout;
-  const HealthChatTab(
-      {super.key, required this.userData, required this.onLogout});
+  const HealthChatTab({super.key, required this.userData, required this.onLogout});
   @override
   State<HealthChatTab> createState() => _HealthChatTabState();
 }
 
 class _HealthChatTabState extends State<HealthChatTab> {
   final _msgCtrl = TextEditingController();
-  final _scrollCtrl = ScrollController();
-  bool _sending = false;
-  late final List<Map<String, String>> _messages = [
-    {
-      'role': 'model',
-      'text':
-          'Hi ${widget.userData['name']}! 👋 I am your AI Health Assistant. Ask me about diet for diabetes, blood pressure, PCOS, thyroid, acidity, weight management, or general wellness.'
-    }
+  final List<Map<String, String>> _messages = [
+    {'role': 'model', 'text': 'Hello! Ask me anything about your diet, steps, calories, or health habits.'}
   ];
+  bool _sending = false;
 
-  double _calculateBmi() {
+  double _bmi() {
     final h = (widget.userData['heightCm'] as num).toDouble() / 100.0;
     final w = (widget.userData['currW'] as num).toDouble();
     return h <= 0 ? 0.0 : w / (h * h);
   }
 
-  Future<void> _sendMessage([String? preset]) async {
-    final text = (preset ?? _msgCtrl.text).trim();
-    if (text.isEmpty || _sending) return;
-    if (preset == null) _msgCtrl.clear();
-
+  Future<void> _send() async {
+    final txt = _msgCtrl.text.trim();
+    if (txt.isEmpty || _sending) return;
     setState(() {
-      _messages.add({'role': 'user', 'text': text});
+      _messages.add({'role': 'user', 'text': txt});
+      _msgCtrl.clear();
       _sending = true;
     });
-    _scrollToBottom();
-
     final reply = await GeminiService.chatHealth(
       history: _messages,
-      userMessage: text,
+      userMessage: txt,
       userData: widget.userData,
-      bmi: _calculateBmi(),
+      bmi: _bmi(),
     );
-
     if (!mounted) return;
     setState(() {
       _sending = false;
       _messages.add({'role': 'model', 'text': reply});
     });
-    _scrollToBottom();
-  }
-
-  void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(_scrollCtrl.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-      }
-    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final quickTopics = [
-      'Diet tips for high blood sugar',
-      'Foods to manage high BP',
-      'How to reduce belly fat safely?',
-      'Best foods for acidity & digestion',
-    ];
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Health Condition Chat'),
-        actions: [
-          IconButton(
-              icon: const Icon(Icons.share, color: Colors.green),
-              tooltip: 'Share on WhatsApp',
-              onPressed: AppShareHelper.shareOnWhatsApp),
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
-        ],
-      ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            color: Colors.amber.shade50,
-            child: const Text(
-              'ℹ️ Educational guidance only — always consult a doctor for medical diagnosis.',
-              style: TextStyle(fontSize: 11, color: Colors.black87),
-              textAlign: TextAlign.center,
-            ),
+      appBar: AppBar(title: const Text('AI Health Assistant'), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)]),
+      body: Column(children: [
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(14),
+            itemCount: _messages.length,
+            itemBuilder: (_, i) {
+              final isUser = _messages[i]['role'] == 'user';
+              return Align(
+                alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: isUser ? Colors.teal : Colors.grey.shade200, borderRadius: BorderRadius.circular(12)),
+                  child: Text(_messages[i]['text'] ?? '', style: TextStyle(color: isUser ? Colors.white : Colors.black87)),
+                ),
+              );
+            },
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: quickTopics
-                  .map((q) => Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          label: Text(q, style: const TextStyle(fontSize: 12)),
-                          onPressed: _sending ? null : () => _sendMessage(q),
-                        ),
-                      ))
-                  .toList(),
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.all(12),
-              itemCount: _messages.length,
-              itemBuilder: (_, idx) {
-                final m = _messages[idx];
-                final isUser = m['role'] == 'user';
-                return Align(
-                  alignment:
-                      isUser ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    constraints: BoxConstraints(
-                        maxWidth: MediaQuery.of(context).size.width * 0.8),
-                    decoration: BoxDecoration(
-                      color:
-                          isUser ? Colors.teal.shade700 : Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      m['text'] ?? '',
-                      style: TextStyle(
-                        color: isUser ? Colors.white : Colors.black87,
-                        fontSize: 14,
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          if (_sending) const LinearProgressIndicator(),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _msgCtrl,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendMessage(),
-                      decoration: const InputDecoration(
-                        hintText: 'Ask about a health condition or diet...',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sending ? null : () => _sendMessage(),
-                    icon: const Icon(Icons.send),
-                    style: IconButton.styleFrom(backgroundColor: Colors.teal),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+        if (_sending) const LinearProgressIndicator(),
+        Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(children: [
+            Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'Ask health question...', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            IconButton.filled(onPressed: _send, icon: const Icon(Icons.send)),
+          ]),
+        ),
+      ]),
     );
   }
 }
-// ================= PART 6B =================
+
 class ProfileTab extends StatefulWidget {
   final Map<String, dynamic> userData;
   final Future<void> Function(Map<String, dynamic>) onSave;
   final VoidCallback onLogout;
-  const ProfileTab(
-      {super.key,
-      required this.userData,
-      required this.onSave,
-      required this.onLogout});
+  const ProfileTab({super.key, required this.userData, required this.onSave, required this.onLogout});
   @override
   State<ProfileTab> createState() => _ProfileTabState();
 }
 
 class _ProfileTabState extends State<ProfileTab> {
-  late final _n = TextEditingController(text: widget.userData['name']),
-      _a = TextEditingController(text: widget.userData['age']),
-      _h = TextEditingController(text: '${widget.userData['heightCm']}'),
-      _cw = TextEditingController(text: '${widget.userData['currW']}'),
-      _tw = TextEditingController(text: '${widget.userData['targW']}');
-  late String _g = widget.userData['goal'], _d = widget.userData['diet'];
+  late final _nameCtrl = TextEditingController(text: '${widget.userData['name']}');
+  late final _ageCtrl = TextEditingController(text: '${widget.userData['age']}');
+  late final _hCtrl = TextEditingController(text: '${widget.userData['heightCm']}');
+  late final _targCtrl = TextEditingController(text: '${widget.userData['targW']}');
+  late String _goal = '${widget.userData['goal']}';
+  late String _diet = '${widget.userData['diet']}';
 
   @override
   Widget build(BuildContext context) {
-    final h = (double.tryParse(_h.text) ??
-            (widget.userData['heightCm'] as num).toDouble()) /
-        100.0;
-    final w =
-        double.tryParse(_cw.text) ?? (widget.userData['currW'] as num).toDouble();
-    final bmi = h > 0 ? w / (h * h) : 0.0;
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Personal Details & Share'),
-        actions: [
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)
-        ],
-      ),
+      appBar: AppBar(title: const Text('Profile & Share'), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)]),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 14),
-              decoration: BoxDecoration(
-                  color: Colors.teal.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.teal.shade300)),
-              child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                        'Registered Mobile: +91 ${widget.userData['mobile']}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 13)),
-                    Text('BMI: ${bmi.toStringAsFixed(1)}',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.teal.shade900)),
-                  ]),
-            ),
-            TextField(
-                controller: _n,
-                decoration: const InputDecoration(
-                    labelText: 'Name', border: OutlineInputBorder())),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      controller: _a,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Age', border: OutlineInputBorder()))),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: TextField(
-                      controller: _h,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                          labelText: 'Height (cm)',
-                          border: OutlineInputBorder()))),
-            ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      controller: _cw,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                          labelText: 'Current Weight (kg)',
-                          border: OutlineInputBorder()))),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: TextField(
-                      controller: _tw,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Target Weight (kg)',
-                          border: OutlineInputBorder()))),
-            ]),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-                value: _g,
-                decoration: const InputDecoration(
-                    labelText: 'Health Goal', border: OutlineInputBorder()),
-                items: ['Weight Loss', 'Muscle Gain', 'Maintain Weight']
-                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                    .toList(),
-                onChanged: (v) => setState(() => _g = v ?? _g)),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-                value: _d,
-                decoration: const InputDecoration(
-                    labelText: 'Diet Preference', border: OutlineInputBorder()),
-                items: ['Balanced', 'Vegetarian', 'High Protein', 'Keto']
-                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                    .toList(),
-                onChanged: (v) => setState(() => _d = v ?? _d)),
-            const SizedBox(height: 18),
-            ElevatedButton.icon(
-              onPressed: () async {
-                final updated = Map<String, dynamic>.from(widget.userData);
-                updated['name'] =
-                    _n.text.trim().isEmpty ? 'Friend' : _n.text.trim();
-                updated['age'] = _a.text.trim();
-                updated['heightCm'] =
-                    double.tryParse(_h.text) ?? widget.userData['heightCm'];
-                updated['currW'] =
-                    double.tryParse(_cw.text) ?? widget.userData['currW'];
-                updated['targW'] =
-                    double.tryParse(_tw.text) ?? widget.userData['targW'];
-                updated['goal'] = _g;
-                updated['diet'] = _d;
-                await widget.onSave(updated);
-              },
-              icon: const Icon(Icons.save),
-              label: const Text('Save & Update AI Recommendations'),
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.teal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14)),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: AppShareHelper.shareOnWhatsApp,
-              icon: const Icon(Icons.share, color: Colors.green),
-              label: const Text('Share App on WhatsApp',
-                  style: TextStyle(
-                      color: Colors.green, fontWeight: FontWeight.bold)),
-              style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Colors.green, width: 1.5),
-                  padding: const EdgeInsets.symmetric(vertical: 14)),
-            ),
-          ],
-        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Name', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: TextField(controller: _ageCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Age', border: OutlineInputBorder()))),
+            const SizedBox(width: 10),
+            Expanded(child: TextField(controller: _hCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Height (cm)', border: OutlineInputBorder()))),
+          ]),
+          const SizedBox(height: 12),
+          TextField(controller: _targCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Target Weight (kg)', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].contains(_goal) ? _goal : 'Weight Loss',
+            items: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+            onChanged: (v) => setState(() => _goal = v!),
+            decoration: const InputDecoration(labelText: 'Fitness Goal', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: ['Balanced', 'Vegetarian', 'High Protein', 'Low Carb'].contains(_diet) ? _diet : 'Balanced',
+            items: ['Balanced', 'Vegetarian', 'High Protein', 'Low Carb'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+            onChanged: (v) => setState(() => _diet = v!),
+            decoration: const InputDecoration(labelText: 'Diet Preference', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            onPressed: () async {
+              final updated = Map<String, dynamic>.from(widget.userData);
+              updated['name'] = _nameCtrl.text.trim();
+              updated['age'] = _ageCtrl.text.trim();
+              updated['heightCm'] = double.tryParse(_hCtrl.text.trim()) ?? updated['heightCm'];
+              updated['targW'] = double.tryParse(_targCtrl.text.trim()) ?? updated['targW'];
+              updated['goal'] = _goal;
+              updated['diet'] = _diet;
+              await widget.onSave(updated);
+            },
+            icon: const Icon(Icons.save),
+            label: const Text('Save Profile'),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => AppShareHelper.shareOnWhatsApp(),
+            icon: const Icon(Icons.share, color: Colors.green),
+            label: const Text('Share App on WhatsApp'),
+          ),
+        ]),
       ),
     );
   }
