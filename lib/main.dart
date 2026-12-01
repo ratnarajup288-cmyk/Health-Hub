@@ -1529,13 +1529,16 @@ class _ProfileTabState extends State<ProfileTab> {
   late final _ageCtrl = TextEditingController(text: '${widget.userData['age']}');
   late final _hCtrl = TextEditingController(text: '${widget.userData['heightCm']}');
   late final _targCtrl = TextEditingController(text: '${widget.userData['targW']}');
+  late final _calGoalCtrl = TextEditingController(text: '${widget.userData['calorieGoal'] ?? 2000}');
+  late final _stepGoalCtrl = TextEditingController(text: '${widget.userData['stepGoal'] ?? 10000}');
+  late final _waterGoalCtrl = TextEditingController(text: '${widget.userData['waterGoal'] ?? 2500}');
   late String _goal = '${widget.userData['goal']}';
   late String _diet = '${widget.userData['diet']}';
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile & Share'), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)]),
+      appBar: AppBar(title: const Text('Profile & Daily Limits'), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout)]),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1548,7 +1551,7 @@ class _ProfileTabState extends State<ProfileTab> {
           ]),
           const SizedBox(height: 12),
           TextField(controller: _targCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Target Weight (kg)', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           const Text('Daily Targets & Limits', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
           const SizedBox(height: 8),
           Row(children: [
@@ -1558,16 +1561,16 @@ class _ProfileTabState extends State<ProfileTab> {
           ]),
           const SizedBox(height: 12),
           TextField(controller: _waterGoalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Daily Water Target (ml)', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           DropdownButtonFormField<String>(
-            value: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].contains(_goal) ? _goal : 'Weight Loss',
+            initialValue: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].contains(_goal) ? _goal : 'Weight Loss',
             items: ['Weight Loss', 'Muscle Gain', 'Maintain Weight'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
             onChanged: (v) => setState(() => _goal = v!),
             decoration: const InputDecoration(labelText: 'Fitness Goal', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            value: ['Balanced', 'Vegetarian', 'High Protein', 'Low Carb'].contains(_diet) ? _diet : 'Balanced',
+            initialValue: ['Balanced', 'Vegetarian', 'High Protein', 'Low Carb'].contains(_diet) ? _diet : 'Balanced',
             items: ['Balanced', 'Vegetarian', 'High Protein', 'Low Carb'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
             onChanged: (v) => setState(() => _diet = v!),
             decoration: const InputDecoration(labelText: 'Diet Preference', border: OutlineInputBorder()),
@@ -1588,7 +1591,7 @@ class _ProfileTabState extends State<ProfileTab> {
               await widget.onSave(updated);
             },
             icon: const Icon(Icons.save),
-            label: const Text('Save Profile'),
+            label: const Text('Save Profile & Daily Limits'),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
           ),
           const SizedBox(height: 12),
@@ -1602,7 +1605,3 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 }
-
-
-
-
