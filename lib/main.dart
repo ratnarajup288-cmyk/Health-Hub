@@ -1617,6 +1617,89 @@ class _ProfileTabState extends State<ProfileTab> {
 }
 
 
+class History60Page extends StatefulWidget {
+  final Map<String, dynamic> userData;
+  final List<Map<String, dynamic>> weightLogs, mealLogs;
+  final Map<String, dynamic> stepLogs, waterLogs;
+  const History60Page({
+    super.key,
+    required this.userData,
+    required this.weightLogs,
+    required this.mealLogs,
+    required this.stepLogs,
+    required this.waterLogs,
+  });
+  @override
+  State<History60Page> createState() => _History60PageState();
+}
+
+class _History60PageState extends State<History60Page> {
+  bool _activeOnly = false;
+
+  String _dateKey(DateTime dt) =>
+      '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  String _formatLabel(DateTime dt, int daysAgo) {
+    if (daysAgo == 0) return 'Today (${dt.day}/${dt.month})';
+    if (daysAgo == 1) return 'Yesterday (${dt.day}/${dt.month})';
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${weekdays[dt.weekday - 1]}, ${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final currW = (widget.userData['currW'] as num).toDouble();
+    final startW = (widget.userData['startW'] as num).toDouble();
+    final stepGoal = (widget.userData['stepGoal'] as num?)?.toInt() ?? 10000;
+    final waterGoal = (widget.userData['waterGoal'] as num?)?.toInt() ?? 2500;
+
+    final weightByDate = <String, double>{};
+    for (final w in widget.weightLogs) {
+      weightByDate['${w['dateKey']}'] = (w['w'] as num).toDouble();
+    }
+
+    int sumSteps = 0, sumBurned = 0, sumWater = 0;
+    final days = <Map<String, dynamic>>[];
+
+    for (int i = 0; i < 60; i++) {
+      final dt = now.subtract(Duration(days: i));
+      final k = _dateKey(dt);
+      final steps = (widget.stepLogs[k] as num?)?.toInt() ?? 0;
+      final water = (widget.waterLogs[k] as num?)?.toInt() ?? 0;
+      final wVal = weightByDate[k];
+      final dayMeals = widget.mealLogs.where((m) => m['dateKey'] == k).toList();
+      int eaten = 0;
+      for (final m in dayMeals) {
+        eaten += (m['kcal'] as num).toInt();
+      }
+      final burned = (steps * (wVal ?? currW) * 0.0005).round();
+
+      sumSteps += steps;
+      sumBurned += burned;
+      sumWater += water;
+
+      final hasData = steps > 0 || water > 0 || eaten > 0 || wVal != null;
+      if (!_activeOnly || hasData) {
+        days.add({
+          'label': _formatLabel(dt, i),
+          'steps': steps,
+          'burned': burned,
+          'eaten': eaten,
+          'water': water,
+          'weight': wVal,
+          'hasData': hasData,
+        });
+      }
+    }
+
+    final diffW = currW - startW;
+    final diffStr = diffW == 0
+        ? '0.0 kg'
+        : diffW > 0
+            ? '+${diffW.toStringAsFixed(1)} kg'
+            : '${diffW.toStringAsFixed(1)} kg';
     return Scaffold(
       appBar: AppBar(title: const Text('60-Day Date-Wise History')),
       body: Column(
@@ -1732,3 +1815,4 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 }
+
