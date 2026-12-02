@@ -1,0 +1,26 @@
+At line:1 char:524
++ ... write(s)'); $wf = $wf.Replace('android.permission.CAMERA"/, 'android. ...
++                                                                  ~
+Missing ')' in method call.
+At line:1 char:1320
++ ... AGE_REPLACED"/></intent-filter></receiver></application>'); [System.I ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The string is missing the terminator: ".
+At line:1 char:524
++ ... .CAMERA"/, 'android.permission.CAMERA"/><uses-permission android:name ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Unexpected token 'android.permission.CAMERA"/><uses-permission 
+android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission 
+android:name="android.permission.SCHEDULE_EXACT_ALARM"/><uses-permission 
+android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>'); $wf = $wf.Replace('</application>', '<meta-data 
+android:name="com.google.android.gms.ads.APPLICATION_ID" 
+android:value="ca-app-pub-1091202693954325~4509665279"/><receiver android:exported="false" 
+android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/><receiver 
+android:exported="false" 
+android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter><action 
+android:name="android.intent.action.BOOT_COMPLETED"/><action 
+android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver></application>'); 
+[System.IO.File]::WriteAllText($wfPath, $wf, $utf8NoBom)' in expression or statement.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingEndParenthesisInMethodCall
+ 

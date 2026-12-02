@@ -1,4 +1,4 @@
-﻿name: Build Signed Play Store AAB and APK
+name: Build Signed Play Store AAB and APK
 
 on:
   push:
@@ -22,8 +22,8 @@ jobs:
         run: |
           rm -rf android
           flutter create --platforms=android --org com.smarthealth --project-name mealai .
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <application|' android/app/src/main/AndroidManifest.xml
-          sed -i 's|android:label="[^"]*"|android:label="Your Health Buddy"|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>\n    <uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|android:label="[^"]*"|android:label="Your Health Buddy"><meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-1091202693954325~4509665279"/><receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/><receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter"><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver">|' android/app/src/main/AndroidManifest.xml
 
       - name: Generate Play Store Release Keystore & Signing Config
         run: |
@@ -36,7 +36,7 @@ jobs:
           EOF
           python3 -c '
           p = "android/app/build.gradle.kts"
-          s = open(p).read()
+          s = open(p).read().replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
           header = """import java.util.Properties
           import java.io.FileInputStream
           val keystoreProperties = Properties()
@@ -54,7 +54,7 @@ jobs:
               buildTypes {"""
           s = header + s.replace("buildTypes {", signing).replace("signingConfigs.getByName(\"debug\")", "signingConfigs.getByName(\"release\")")
           s += "\nandroid { compileSdk = 37; lint { checkReleaseBuilds = false; abortOnError = false } }\n"
-          open(p, "w").write(s)
+          s += "\ndependencies { coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\") }\n"; open(p, "w").write(s)
           '
 
       - name: Build Signed AAB & APK
