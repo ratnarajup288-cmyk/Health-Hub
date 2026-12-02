@@ -23,7 +23,7 @@ jobs:
           rm -rf android
           flutter create --platforms=android --org com.smarthealth --project-name mealai .
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>\n    <uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <application|' android/app/src/main/AndroidManifest.xml
-          sed -i 's|android:label="[^"]*"|android:label="Your Health Buddy"><meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-1091202693954325~4509665279"/><receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/><receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter"><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver">|' android/app/src/main/AndroidManifest.xml
+          python3 -c 'p="android/app/src/main/AndroidManifest.xml"; s=open(p).read().replace("android:label=\"mealai\"", "android:label=\"Your Health Buddy\"").replace("</application>", "<meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"ca-app-pub-1091202693954325~4509665279\"/><receiver android:exported=\"false\" android:name=\"com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver\"/><receiver android:exported=\"false\" android:name=\"com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver\"><intent-filter><action android:name=\"android.intent.action.BOOT_COMPLETED\"/><action android:name=\"android.intent.action.MY_PACKAGE_REPLACED\"/></intent-filter></receiver></application>"); open(p,"w").write(s)'
 
       - name: Generate Play Store Release Keystore & Signing Config
         run: |
@@ -80,4 +80,3 @@ jobs:
         with:
           name: Backup-Upload-Keystore
           path: android/app/upload-keystore.jks
-
