@@ -9,10 +9,15 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'ad_helper.dart';
+import 'notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) { await MobileAds.instance.initialize(); await NotificationService.init(); }
   runApp(const HealthApp());
 }
 
@@ -141,6 +146,7 @@ class GeminiService {
     required double bmi,
     required String goal,
     required String diet,
+    String conditions = 'None', String eatenToday = 'None', int kcalEaten = 0, String previousPlan = '',
   }) async {
     final uri = Uri.parse(_proxyUrl);
     final parts = <Map<String, dynamic>>[];
@@ -187,6 +193,7 @@ class GeminiService {
     required double bmi,
     required String goal,
     required String diet,
+    String conditions = 'None', String eatenToday = 'None', int kcalEaten = 0, String previousPlan = '',
     required double currW,
     required double targW,
     required int todayKcal,
@@ -234,12 +241,13 @@ class GeminiService {
     required String age,
     required String goal,
     required String diet,
+    String conditions = 'None', String eatenToday = 'None', int kcalEaten = 0, String previousPlan = '',
   }) async {
     final uri = Uri.parse(_proxyUrl);
     final prompt =
         'Create a 1-day practical Indian-friendly meal recommendation plan tailored for a person with: '
         'Age: $age yrs, Height: ${heightCm.toStringAsFixed(0)} cm, Current Weight: $currW kg, Target Weight: $targW kg, '
-        'BMI: ${bmi.toStringAsFixed(1)}, Goal: "$goal", Diet Preference: "$diet". '
+        'BMI: ${bmi.toStringAsFixed(1)}, Goal: $goal, Diet: $diet, Health Conditions: $conditions. Tailor safely for conditions. Today: ${DateTime.now().toString().substring(0, 10)} (Seed: ${DateTime.now().millisecondsSinceEpoch}). Already eaten today: $eatenToday ($kcalEaten kcal). Rebalance remaining meals based on what was eaten (if breakfast/lunch was heavy, make snack and dinner lighter). Include a healthy alternative for EACH meal in brackets e.g. (Alt: ...). Avoid repeating previous plan: $previousPlan.'
         'Respond ONLY with raw valid JSON using exact keys: '
         '{"targetKcal":1800,"breakfast":"Meal & portion (~400 kcal)","lunch":"Meal & portion (~550 kcal)","snack":"Healthy snack (~200 kcal)","dinner":"Light meal & portion (~450 kcal)","note":"1 short tip explaining why this suits their height, weight & goal"}';
 
@@ -719,6 +727,8 @@ class _MainScreenState extends State<MainScreen> {
   late Map<String, dynamic> _data = Map<String, dynamic>.from(widget.userData);
   StreamSubscription<StepCount>? _stepSub;
   int? _baselineDeviceSteps;
+  BannerAd? _bannerAd;
+  bool _isBannerLoaded = false;
 
   String _dateKey(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
@@ -730,11 +740,14 @@ class _MainScreenState extends State<MainScreen> {
     _data['waterLogs'] ??= <String, dynamic>{};
     _initPedometer();
     _syncWidget();
+    if (!kIsWeb) { AdHelper.loadInterstitialAd();
+    _bannerAd = BannerAd(adUnitId: AdHelper.bannerAdUnitId, size: AdSize.banner, request: const AdRequest(), listener: BannerAdListener(onAdLoaded: (_) { if (mounted) setState(() => _isBannerLoaded = true); }, onAdFailedToLoad: (ad, _) => ad.dispose()))..load(); }
   }
 
   @override
   void dispose() {
     _stepSub?.cancel();
+    _bannerAd?.dispose();
     super.dispose();
   }
 
@@ -876,19 +889,16 @@ class _MainScreenState extends State<MainScreen> {
                     await _persist();
                   },
                   onLogout: _logout),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (_isBannerLoaded && _bannerAd != null) SizedBox(height: _bannerAd!.size.height.toDouble(), width: _bannerAd!.size.width.toDouble(), child: AdWidget(ad: _bannerAd!)), NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.home), label: 'Home & Activity'),
-          NavigationDestination(
-              icon: Icon(Icons.chat_bubble_outline), label: 'AI Health Chat'),
-          NavigationDestination(
-              icon: Icon(Icons.person), label: 'Profile & Share'),
+          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'AI Health Chat'),
+          NavigationDestination(icon: Icon(Icons.person), label: 'Profile & Share'),
         ],
-      ),
-    );
+      ),]),);
   }
 }
 class HomeTab extends StatefulWidget {
@@ -917,7 +927,7 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
-  final _foodCtrl = TextEditingController(), _wCtrl = TextEditingController();
+  final _foodCtrl = TextEditingController(), _wCtrl = TextEditingController(), _durCtrl = TextEditingController(text: '30'), _customExCtrl = TextEditingController(); static const List<String> _exOptions = ['Brisk Walking', 'Running', 'Cycling', 'Yoga / Stretching', 'Gym / Weight Training', 'Swimming', 'Skipping', 'Other']; String _selectedEx = 'Brisk Walking'; String? _exTip; bool _loggingEx = false;
   final ImagePicker _picker = ImagePicker();
   late String _selectedDateKey = _dateKey(DateTime.now());
   File? _selectedImage;
@@ -1056,6 +1066,7 @@ class _HomeTabState extends State<HomeTab> {
       age: '${widget.userData['age']}',
       goal: widget.userData['goal'],
       diet: widget.userData['diet'],
+      conditions: '',
     );
     if (!mounted) return;
     setState(() {
@@ -1081,6 +1092,7 @@ class _HomeTabState extends State<HomeTab> {
       bmi: bmi,
       goal: widget.userData['goal'],
       diet: widget.userData['diet'],
+      conditions: '',
       currW: (widget.userData['currW'] as num).toDouble(),
       targW: (widget.userData['targW'] as num).toDouble(),
       todayKcal: todayKcal,
@@ -1137,6 +1149,7 @@ class _HomeTabState extends State<HomeTab> {
       bmi: _calculateBmi(),
       goal: widget.userData['goal'],
       diet: widget.userData['diet'],
+      conditions: '',
     );
     if (!mounted) return;
     setState(() {
@@ -1193,7 +1206,7 @@ class _HomeTabState extends State<HomeTab> {
     }
 
     final selSteps = (widget.stepLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
-    final burnedKcal = (selSteps * currW * 0.0005).round();
+    final dayWorkouts = List<Map<String, dynamic>>.from((widget.userData['workoutLogs'] as List? ?? []).where((w) => w['dateKey'] == _selectedDateKey).map((e) => Map<String, dynamic>.from(e))); int workoutKcal = 0; for (final w in dayWorkouts) { workoutKcal += (w['kcal'] as num).toInt(); } final burnedKcal = (selSteps * currW * 0.0005).round() + workoutKcal;
     final netKcal = totalKcal - burnedKcal;
     final selWater = (widget.waterLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
     final stepGoal = (widget.userData['stepGoal'] as num?)?.toInt() ?? 10000;
@@ -1304,6 +1317,7 @@ class _HomeTabState extends State<HomeTab> {
               ],
             ]),
           ),
+          const SizedBox(height: 12), Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green.shade200)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Workout & Exercise Logger', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.teal)), const SizedBox(height: 8), Row(children: [Expanded(flex: 2, child: DropdownButtonFormField<String>(initialValue: _selectedEx, isExpanded: true, items: _exOptions.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(), onChanged: (v) => setState(() => _selectedEx = v!), decoration: const InputDecoration(labelText: 'Activity', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)))), const SizedBox(width: 8), Expanded(child: TextField(controller: _durCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mins', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8))))]), if (_selectedEx == 'Other') ...[const SizedBox(height: 8), TextField(controller: _customExCtrl, decoration: const InputDecoration(labelText: 'Specify Exercise', border: OutlineInputBorder()))], const SizedBox(height: 8), SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: _loggingEx ? null : () async { final mins = int.tryParse(_durCtrl.text.trim()) ?? 30; final act = _selectedEx == 'Other' ? (_customExCtrl.text.trim().isEmpty ? 'Workout' : _customExCtrl.text.trim()) : _selectedEx; setState(() => _loggingEx = true); final res = await GeminiService.analyzeMeal(foodText: 'Exercise burned calories: $act for $mins min, weight $currW kg, condition ${widget.userData['conditions'] ?? 'None'}', bmi: bmi, goal: widget.userData['goal'], diet: widget.userData['diet']); final burned = res['ok'] == true ? ((res['data']['kcal'] as num?)?.toInt() ?? (mins * 5)) : (mins * 5); final tipMsg = res['ok'] == true ? '${res['data']['tip'] ?? ''}' : 'Great job!'; final allW = List<Map<String, dynamic>>.from(widget.userData['workoutLogs'] as List? ?? []); allW.add({'dateKey': _selectedDateKey, 'name': '$act ($mins min)', 'kcal': burned}); widget.userData['workoutLogs'] = allW; await UserStorage.saveUser(widget.userData['mobile'], widget.userData); if (mounted) setState(() { _loggingEx = false; _exTip = 'Logged $act ($mins min): -$burned kcal. $tipMsg'; }); }, icon: const Icon(Icons.fitness_center, size: 18), label: Text(_loggingEx ? 'Calculating...' : 'Log Exercise & Burned Calories'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white))), if (_exTip != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_exTip!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.teal))), if (dayWorkouts.isNotEmpty) ...[const Divider(height: 14), ...dayWorkouts.map((w) => Text('  ${w['name']}: -${w['kcal']} kcal', style: const TextStyle(fontSize: 12)))]])),
           const Divider(height: 24),
           const Text('Snap Meal Photo or Scan Barcode', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
@@ -1521,6 +1535,8 @@ class _ProfileTabState extends State<ProfileTab> {
   late final _stepGoalCtrl = TextEditingController(text: '${widget.userData['stepGoal'] ?? 10000}');
   late final _waterGoalCtrl = TextEditingController(text: '${widget.userData['waterGoal'] ?? 2500}');
   late String _goal = '${widget.userData['goal']}';
+  static const List<String> _condOptions = ['None', 'Diabetes', 'PCOS / PCOD', 'Hypertension (High BP)', 'Thyroid', 'High Cholesterol', 'Acidity / Gastritis', 'Other']; late String _selectedCond = _condOptions.contains('${widget.userData['conditions'] ?? 'None'}') ? '${widget.userData['conditions'] ?? 'None'}' : 'Other'; late final _condCtrl = TextEditingController(text: _condOptions.contains('${widget.userData['conditions'] ?? 'None'}') ? '' : '${widget.userData['conditions'] ?? ''}');
+  late bool _mealNotifs = widget.userData['mealNotifications'] ?? true; late TimeOfDay _bTime = TimeOfDay(hour: (widget.userData['bHour'] as num?)?.toInt() ?? 8, minute: (widget.userData['bMin'] as num?)?.toInt() ?? 30); late TimeOfDay _lTime = TimeOfDay(hour: (widget.userData['lHour'] as num?)?.toInt() ?? 13, minute: (widget.userData['lMin'] as num?)?.toInt() ?? 0); late TimeOfDay _sTime = TimeOfDay(hour: (widget.userData['sHour'] as num?)?.toInt() ?? 17, minute: (widget.userData['sMin'] as num?)?.toInt() ?? 0); late TimeOfDay _dTime = TimeOfDay(hour: (widget.userData['dHour'] as num?)?.toInt() ?? 20, minute: (widget.userData['dMin'] as num?)?.toInt() ?? 30); Future<void> _pickMealTime(String label, TimeOfDay cur, ValueChanged<TimeOfDay> onPicked) async { final picked = await showTimePicker(context: context, initialTime: cur, helpText: 'Select $label Reminder Time'); if (picked != null) setState(() => onPicked(picked)); } Widget _timeChip(String label, TimeOfDay t, ValueChanged<TimeOfDay> onPicked) => ActionChip(avatar: const Icon(Icons.access_time, size: 16, color: Colors.teal), label: Text('$label: ${t.format(context)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)), onPressed: () => _pickMealTime(label, t, onPicked));
   late String _diet = '${widget.userData['diet']}';
 
   @override
@@ -1585,6 +1601,10 @@ class _ProfileTabState extends State<ProfileTab> {
             onChanged: (v) => setState(() => _diet = v!),
             decoration: const InputDecoration(labelText: 'Diet Preference', border: OutlineInputBorder()),
           ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(initialValue: _selectedCond, items: _condOptions.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: (v) => setState(() => _selectedCond = v!), decoration: const InputDecoration(labelText: 'Health Condition', border: OutlineInputBorder())), if (_selectedCond == 'Other') ...[const SizedBox(height: 12), TextField(controller: _condCtrl, decoration: const InputDecoration(labelText: 'Specify Health Condition', border: OutlineInputBorder()))],
+          const SizedBox(height: 8),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('AI Meal Reminder Notifications', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Tap any meal time below to customize'), value: _mealNotifs, onChanged: (v) async { setState(() => _mealNotifs = v); if (!v) await NotificationService.cancelAll(); }), if (_mealNotifs) Wrap(spacing: 8, runSpacing: 6, children: [_timeChip('Breakfast', _bTime, (t) => _bTime = t), _timeChip('Lunch', _lTime, (t) => _lTime = t), _timeChip('Snack', _sTime, (t) => _sTime = t), _timeChip('Dinner', _dTime, (t) => _dTime = t)]),
           const SizedBox(height: 18),
           ElevatedButton.icon(
             onPressed: () async {
@@ -1598,7 +1618,7 @@ class _ProfileTabState extends State<ProfileTab> {
               updated['waterGoal'] = int.tryParse(_waterGoalCtrl.text.trim()) ?? 2500;
               updated['goal'] = _goal;
               updated['diet'] = _diet;
-              await widget.onSave(updated);
+              final finalCond = _selectedCond == 'Other' ? (_condCtrl.text.trim().isEmpty ? 'None' : _condCtrl.text.trim()) : _selectedCond; updated['conditions'] = finalCond; updated['mealNotifications'] = _mealNotifs; updated['bHour'] = _bTime.hour; updated['bMin'] = _bTime.minute; updated['lHour'] = _lTime.hour; updated['lMin'] = _lTime.minute; updated['sHour'] = _sTime.hour; updated['sMin'] = _sTime.minute; updated['dHour'] = _dTime.hour; updated['dMin'] = _dTime.minute; if (_mealNotifs && !kIsWeb) { final hM = ((updated['heightCm'] as num).toDouble()) / 100; final plan = await GeminiService.generateMealPlan(heightCm: (updated['heightCm'] as num).toDouble(), currW: (updated['currW'] as num).toDouble(), targW: (updated['targW'] as num).toDouble(), bmi: (updated['currW'] as num).toDouble() / (hM * hM), age: '${updated['age']}', goal: _goal, diet: _diet, conditions: finalCond); if (plan['ok'] == true) { final d = plan['data'] as Map<String, dynamic>; await NotificationService.scheduleAiMealReminders(enabled: true, breakfast: '${d['breakfast']}', lunch: '${d['lunch']}', snack: '${d['snack']}', dinner: '${d['dinner']}', bHour: _bTime.hour, bMin: _bTime.minute, lHour: _lTime.hour, lMin: _lTime.minute, sHour: _sTime.hour, sMin: _sTime.minute, dHour: _dTime.hour, dMin: _dTime.minute); } } else if (!_mealNotifs) { await NotificationService.cancelAll(); } await widget.onSave(updated);
             },
             icon: const Icon(Icons.save),
             label: const Text('Save Profile & Daily Limits'),
@@ -1815,4 +1835,11 @@ class _History60PageState extends State<History60Page> {
     );
   }
 }
+
+
+
+
+
+
+
 
