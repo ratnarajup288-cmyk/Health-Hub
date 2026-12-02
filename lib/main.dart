@@ -28,7 +28,7 @@ class HealthApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Your Health Buddy',
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: ThemeData(colorSchemeSeed: const Color(0xFF0D9488), scaffoldBackgroundColor: const Color(0xFFF3F7F6), useMaterial3: true, appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0F766E), foregroundColor: Colors.white, elevation: 0), navigationBarTheme: NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: const Color(0xFFCCFBF1), labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))), inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)))),
       home: const SplashRouter(),
     );
   }
@@ -823,8 +823,8 @@ class _MainScreenState extends State<MainScreen> {
     final waterLogs = Map<String, dynamic>.from(_data['waterLogs'] ?? {});
 
     return Scaffold(
-      body: _tab == 0
-          ? HomeTab(
+      body: _tab <= 2
+          ? HomeTab(activeSection: _tab,
               userData: _data,
               weightLogs: weightLogs,
               mealLogs: mealLogs,
@@ -870,10 +870,10 @@ class _MainScreenState extends State<MainScreen> {
                 });
                 await _persist();
               },
-              onEdit: () => setState(() => _tab = 2),
+              onEdit: () => setState(() => _tab = 4),
               onLogout: _logout,
             )
-          : _tab == 1
+          : _tab == 3
               ? HealthChatTab(userData: _data, onLogout: _logout)
               : ProfileTab(
                   userData: _data,
@@ -893,16 +893,15 @@ class _MainScreenState extends State<MainScreen> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.home), label: 'Home & Activity'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'AI Health Chat'),
-          NavigationDestination(icon: Icon(Icons.person), label: 'Profile & Share'),
+          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'), const NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Food'), const NavigationDestination(icon: Icon(Icons.fitness_center_outlined), selectedIcon: Icon(Icons.fitness_center), label: 'Workout'),
+          const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'AI Chat'),
+          const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
         ],
       ),]),);
   }
 }
 class HomeTab extends StatefulWidget {
-  final Map<String, dynamic> userData;
+  final int activeSection; final Map<String, dynamic> userData;
   final List<Map<String, dynamic>> weightLogs, mealLogs;
   final Map<String, dynamic> stepLogs, waterLogs;
   final Future<void> Function(int) onAddWater, onAddStepsManual;
@@ -910,7 +909,7 @@ class HomeTab extends StatefulWidget {
   final Future<void> Function(double) onLogW;
   final VoidCallback onEdit, onLogout;
   const HomeTab(
-      {super.key,
+    {super.key, this.activeSection = 0,
       required this.userData,
       required this.weightLogs,
       required this.mealLogs,
@@ -1188,7 +1187,7 @@ class _HomeTabState extends State<HomeTab> {
     final bmi = _calculateBmi();
     final currW = (widget.userData['currW'] as num).toDouble();
     final targW = (widget.userData['targW'] as num).toDouble();
-    final heightCm = (widget.userData['heightCm'] as num).toDouble();
+
     final now = DateTime.now();
     final todayKey = _dateKey(now);
     final baseDates = [_dateKey(now.subtract(const Duration(days: 2))), _dateKey(now.subtract(const Duration(days: 1))), todayKey];
@@ -1197,12 +1196,12 @@ class _HomeTabState extends State<HomeTab> {
     }
 
     final dayMeals = widget.mealLogs.where((m) => m['dateKey'] == _selectedDateKey).toList();
-    int totalKcal = 0, totalProtein = 0, totalFat = 0, totalCarbs = 0;
+    int totalKcal = 0, totalProtein = 0;
     for (final m in dayMeals) {
       totalKcal += (m['kcal'] as num).toInt();
       totalProtein += (m['protein'] as num).toInt();
-      totalFat += (m['fat'] as num).toInt();
-      totalCarbs += (m['carbs'] as num).toInt();
+
+
     }
 
     final selSteps = (widget.stepLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
@@ -1211,36 +1210,36 @@ class _HomeTabState extends State<HomeTab> {
     final selWater = (widget.waterLogs[_selectedDateKey] as num?)?.toInt() ?? 0;
     final stepGoal = (widget.userData['stepGoal'] as num?)?.toInt() ?? 10000;
     final waterGoal = (widget.userData['waterGoal'] as num?)?.toInt() ?? (currW * 35).round().clamp(1500, 4500);
-    final calorieGoal = (widget.userData['calorieGoal'] as num?)?.toInt() ?? 2000;
+
     final streak = _calculateStreak();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Your Health Buddy'),
-        actions: [
-          IconButton(icon: const Icon(Icons.share, color: Colors.green), onPressed: () => AppShareHelper.shareOnWhatsApp()),
-          IconButton(icon: const Icon(Icons.person), onPressed: widget.onEdit),
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.teal.shade200)),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Hi, ${widget.userData['name']}! 👋', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                Text('${heightCm.toStringAsFixed(0)} cm • $currW kg • ${widget.userData['goal']}', style: TextStyle(fontSize: 12, color: Colors.teal.shade800)),
-              ])),
-              Chip(backgroundColor: Colors.teal.shade700, label: Text('BMI ${bmi.toStringAsFixed(1)} (${_bmiCategory(bmi)})', style: const TextStyle(color: Colors.white, fontSize: 11))),
-            ]),
-          ),
-          const SizedBox(height: 12),
+
+    return Scaffold(body: Column(children: [Container(padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 12, left: 18, right: 14, bottom: 18), decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF14B8A6)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.vertical(bottom: Radius.circular(26))), child: Column(children: [Row(children: [Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.favorite, color: Colors.white, size: 22)), const SizedBox(width: 10), const Expanded(child: Text('Your Health Buddy', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Colors.white))), InkWell(onTap: widget.onEdit, borderRadius: BorderRadius.circular(20), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)), child: Row(children: [CircleAvatar(radius: 12, backgroundColor: Colors.white, child: Text('${widget.userData['name']}'.isNotEmpty ? '${widget.userData['name']}'[0].toUpperCase() : 'U', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)))), const SizedBox(width: 6), Text('${widget.userData['name']} • BMI ${bmi.toStringAsFixed(1)}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600))]))), IconButton(icon: const Icon(Icons.share, color: Colors.white, size: 20), onPressed: () => AppShareHelper.shareOnWhatsApp()), IconButton(icon: const Icon(Icons.logout, color: Colors.white, size: 20), onPressed: widget.onLogout)]), const SizedBox(height: 10), Row(children: [const Icon(Icons.calendar_today, color: Colors.white70, size: 15), const SizedBox(width: 6), Text('${_friendlyDate(_selectedDateKey)} • ${widget.userData['goal']}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)), const Spacer(), Text('$currW kg → $targW kg', style: const TextStyle(color: Colors.white70, fontSize: 12))])])), Expanded(child: SingleChildScrollView(
+
+
+
+
+
+
+
+    padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [if (widget.activeSection == 0) ...[
+
+
+
+
+
+
+
+
+
+
+
+
+
+
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.shade200)),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.orange.shade100), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Text('🔥 $streak-Day Active Streak', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange.shade900)),
@@ -1268,7 +1267,7 @@ class _HomeTabState extends State<HomeTab> {
           Row(children: [
             Expanded(child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green.shade200)),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.teal.shade100), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('👟 Steps & Burn', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 4),
@@ -1317,7 +1316,7 @@ class _HomeTabState extends State<HomeTab> {
               ],
             ]),
           ),
-          const SizedBox(height: 12), Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green.shade200)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Workout & Exercise Logger', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.teal)), const SizedBox(height: 8), Row(children: [Expanded(flex: 2, child: DropdownButtonFormField<String>(initialValue: _selectedEx, isExpanded: true, items: _exOptions.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(), onChanged: (v) => setState(() => _selectedEx = v!), decoration: const InputDecoration(labelText: 'Activity', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)))), const SizedBox(width: 8), Expanded(child: TextField(controller: _durCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mins', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8))))]), if (_selectedEx == 'Other') ...[const SizedBox(height: 8), TextField(controller: _customExCtrl, decoration: const InputDecoration(labelText: 'Specify Exercise', border: OutlineInputBorder()))], const SizedBox(height: 8), SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: _loggingEx ? null : () async { final mins = int.tryParse(_durCtrl.text.trim()) ?? 30; final act = _selectedEx == 'Other' ? (_customExCtrl.text.trim().isEmpty ? 'Workout' : _customExCtrl.text.trim()) : _selectedEx; setState(() => _loggingEx = true); final res = await GeminiService.analyzeMeal(foodText: 'Exercise burned calories: $act for $mins min, weight $currW kg, condition ${widget.userData['conditions'] ?? 'None'}', bmi: bmi, goal: widget.userData['goal'], diet: widget.userData['diet']); final burned = res['ok'] == true ? ((res['data']['kcal'] as num?)?.toInt() ?? (mins * 5)) : (mins * 5); final tipMsg = res['ok'] == true ? '${res['data']['tip'] ?? ''}' : 'Great job!'; final allW = List<Map<String, dynamic>>.from(widget.userData['workoutLogs'] as List? ?? []); allW.add({'dateKey': _selectedDateKey, 'name': '$act ($mins min)', 'kcal': burned}); widget.userData['workoutLogs'] = allW; await UserStorage.saveUser(widget.userData['mobile'], widget.userData); if (mounted) setState(() { _loggingEx = false; _exTip = 'Logged $act ($mins min): -$burned kcal. $tipMsg'; }); }, icon: const Icon(Icons.fitness_center, size: 18), label: Text(_loggingEx ? 'Calculating...' : 'Log Exercise & Burned Calories'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white))), if (_exTip != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_exTip!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.teal))), if (dayWorkouts.isNotEmpty) ...[const Divider(height: 14), ...dayWorkouts.map((w) => Text('  ${w['name']}: -${w['kcal']} kcal', style: const TextStyle(fontSize: 12)))]])),
+          ], if (widget.activeSection == 1) ...[const SizedBox(height: 4),
           const Divider(height: 24),
           const Text('Snap Meal Photo or Scan Barcode', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
@@ -1357,28 +1356,28 @@ class _HomeTabState extends State<HomeTab> {
               ]),
             ),
           ],
-          const Divider(height: 24),
+          ], if (widget.activeSection == 0) ...[const Divider(height: 24),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             const Text('📊 Weekly AI Health Report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             TextButton.icon(onPressed: _loadingReport ? null : _fetchWeeklyReport, icon: const Icon(Icons.auto_graph, size: 18), label: Text(_loadingReport ? 'Analyzing...' : 'Generate')),
           ]),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Colors.purple.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.purple.shade200)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.teal.shade100), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
+          ),], if (widget.activeSection == 0) ...[const Divider(height: 24), Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Weekly AI Health Report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)), TextButton.icon(onPressed: _loadingReport ? null : _fetchWeeklyReport, icon: const Icon(Icons.auto_graph, size: 18), label: Text(_loadingReport ? 'Analyzing...' : 'Generate'))]), Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.teal.shade100), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_weeklyReport ?? 'Tap Generate to get your 7-day nutrition, step & hydration summary from Gemini AI.', style: const TextStyle(fontSize: 13)),
               if (_weeklyReport != null)
                 TextButton.icon(onPressed: () => AppShareHelper.shareOnWhatsApp('📊 *My Weekly Smart Health AI Report*\n\n$_weeklyReport'), icon: const Icon(Icons.share, color: Colors.green), label: const Text('Share Report on WhatsApp')),
             ]),
           ),
-          const Divider(height: 24),
+          ], if (widget.activeSection == 1) ...[const Divider(height: 24),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             const Expanded(child: Text('🥗 AI Daily Food Plan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
             TextButton.icon(onPressed: _loadingMealPlan ? null : _fetchDailyMealPlan, icon: const Icon(Icons.refresh, size: 18), label: Text(_loadingMealPlan ? '...' : 'Refresh')),
           ]),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.amber.shade300)),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.teal.shade100), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
             child: _loadingMealPlan
                 ? const Center(child: CircularProgressIndicator())
                 : _dailyMealPlan != null
@@ -1393,7 +1392,7 @@ class _HomeTabState extends State<HomeTab> {
                       ])
                     : Text(_mealPlanError ?? 'Tap Refresh for your personalized daily meal plan.'),
           ),
-          const Divider(height: 24),
+          ], if (widget.activeSection == 0) ...[const Divider(height: 24),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(12)),
@@ -1422,9 +1421,9 @@ class _HomeTabState extends State<HomeTab> {
               child: const Text('Save'),
             ),
           ]),
-        ]),
-      ),
-    );
+          ], if (widget.activeSection == 2) ...[Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.teal.shade100), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Workout & Exercise Logger', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F766E))), const SizedBox(height: 8), Row(children: [Expanded(flex: 2, child: DropdownButtonFormField<String>(initialValue: _selectedEx, isExpanded: true, items: _exOptions.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(), onChanged: (v) => setState(() => _selectedEx = v!), decoration: const InputDecoration(labelText: 'Activity', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)))), const SizedBox(width: 8), Expanded(child: TextField(controller: _durCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mins', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8))))]), if (_selectedEx == 'Other') ...[const SizedBox(height: 8), TextField(controller: _customExCtrl, decoration: const InputDecoration(labelText: 'Specify Exercise', border: OutlineInputBorder()))], const SizedBox(height: 8), SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: _loggingEx ? null : () async { final mins = int.tryParse(_durCtrl.text.trim()) ?? 30; final act = _selectedEx == 'Other' ? (_customExCtrl.text.trim().isEmpty ? 'Workout' : _customExCtrl.text.trim()) : _selectedEx; setState(() => _loggingEx = true); final res = await GeminiService.analyzeMeal(foodText: 'Exercise burned calories: $act for $mins min, weight $currW kg, condition ${widget.userData['conditions'] ?? 'None'}', bmi: bmi, goal: widget.userData['goal'], diet: widget.userData['diet']); final burned = res['ok'] == true ? ((res['data']['kcal'] as num?)?.toInt() ?? (mins * 5)) : (mins * 5); final tipMsg = res['ok'] == true ? '${res['data']['tip'] ?? ''}' : 'Great job!'; final allW = List<Map<String, dynamic>>.from(widget.userData['workoutLogs'] as List? ?? []); allW.add({'dateKey': _selectedDateKey, 'name': '$act ($mins min)', 'kcal': burned}); widget.userData['workoutLogs'] = allW; await UserStorage.saveUser(widget.userData['mobile'], widget.userData); if (mounted) setState(() { _loggingEx = false; _exTip = 'Logged $act ($mins min): -$burned kcal. $tipMsg'; }); }, icon: const Icon(Icons.fitness_center, size: 18), label: Text(_loggingEx ? 'Calculating...' : 'Log Exercise & Burned Calories'), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0F766E), foregroundColor: Colors.white))), if (_exTip != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_exTip!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F766E)))), if (dayWorkouts.isNotEmpty) ...[const Divider(height: 14), ...dayWorkouts.map((w) => Text('  ${w['name']}: -${w['kcal']} kcal', style: const TextStyle(fontSize: 12)))]]))],]),),),]),);
+
+
   }
 }
 class HealthChatTab extends StatefulWidget {
@@ -1835,6 +1834,8 @@ class _History60PageState extends State<History60Page> {
     );
   }
 }
+
+
 
 
 
